@@ -1327,15 +1327,16 @@ struct VulkanRenderer::Impl {
 
         for (std::size_t i = 0; i < vertices.size(); ++i) {
             const auto n = Normalize3(normal_accum[i]);
-            vertices[i].normal[0] = n[0];
-            vertices[i].normal[1] = n[1];
-            vertices[i].normal[2] = n[2];
             const float x=vertices[i].position[0], y=vertices[i].position[1], z=vertices[i].position[2];
             const float r=vertices[i].color[0], g=vertices[i].color[1], b=vertices[i].color[2];
+            const bool is_ocean = std::abs(y + 0.28f) < 0.002f && b > g;
+            vertices[i].normal[0] = is_ocean ? 0.0f : n[0];
+            vertices[i].normal[1] = is_ocean ? 1.0f : n[1];
+            vertices[i].normal[2] = is_ocean ? 0.0f : n[2];
             float roughness=0.84f, metallic=0.0f, emissive=0.0f;
-            if (x*x+y*y+z*z > 6400.0f || i >= hud_vertex_start) {
+            if ((x*x+y*y+z*z > 6400.0f && y > -0.1f) || i >= hud_vertex_start) {
                 emissive=1.0f; roughness=1.0f;
-            } else if (std::abs(y+0.28f)<0.002f && b>g) {
+            } else if (is_ocean) {
                 roughness=0.16f; metallic=0.025f;
             } else if (g>r*1.08f && g>b*1.08f) {
                 roughness=0.91f;
