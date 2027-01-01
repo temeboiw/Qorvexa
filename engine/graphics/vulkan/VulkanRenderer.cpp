@@ -1470,18 +1470,21 @@ struct VulkanRenderer::Impl {
                                 (gz-17)*78.233f+city.kind*19.19f);
                             const float variation=seed-std::floor(seed);
                             const float radial=std::sqrt(static_cast<float>(gx*gx+gz*gz));
-                            // Low-rise neighbourhoods, with only a small downtown core.
-                            float height=7.0f+variation*15.0f;
-                            if(city.kind==0 && radial<3.2f)
-                                height=28.0f+variation*62.0f;
-                            else if(city.kind==1 && radial<2.4f)
-                                height=20.0f+variation*40.0f;
-                            else if(city.kind==2 && radial<2.0f)
-                                height=17.0f+variation*32.0f;
-                            else if(radial<5.5f)
-                                height+=variation*13.0f;
-                            const float width=city.spacing*(0.52f+variation*0.10f);
-                            const float depth=city.spacing*(0.52f+(1.0f-variation)*0.10f);
+                            // Human-scale city: predominantly 2-5 storeys.
+                            // A few mid-rise landmarks form a restrained downtown,
+                            // while the outer neighbourhoods stay low and open.
+                            float height=6.5f+variation*8.0f;
+                            if(radial>5.0f) height=5.5f+variation*5.0f;
+                            if(city.kind==0 && radial<2.6f)
+                                height=15.0f+variation*22.0f;
+                            else if(city.kind==1 && radial<1.8f)
+                                height=13.0f+variation*16.0f;
+                            else if(city.kind==2 && radial<1.6f)
+                                height=12.0f+variation*14.0f;
+                            else if(radial<4.5f)
+                                height+=variation*5.0f;
+                            const float width=city.spacing*(0.40f+variation*0.10f);
+                            const float depth=city.spacing*(0.40f+(1.0f-variation)*0.10f);
                             const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
                             const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
                             const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
