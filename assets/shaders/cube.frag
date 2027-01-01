@@ -1,38 +1,232 @@
 #version 450
+
 layout(location=0) in vec3 albedo;
 layout(location=1) in vec3 worldPosition;
 layout(location=2) in vec3 worldNormal;
 layout(location=3) in vec3 material;
 layout(location=0) out vec4 outColor;
-const float PI=3.14159265359;
-float hash31(vec3 p){p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
-float noise3(vec3 p){
- vec3 i=floor(p),f=fract(p); f=f*f*(3.0-2.0*f);
- float a=hash31(i),b=hash31(i+vec3(1,0,0)),c=hash31(i+vec3(0,1,0)),d=hash31(i+vec3(1,1,0));
- float e=hash31(i+vec3(0,0,1)),f1=hash31(i+vec3(1,0,1)),g=hash31(i+vec3(0,1,1)),h=hash31(i+vec3(1,1,1));
- return mix(mix(mix(a,b,f.x),mix(c,d,f.x),f.y),mix(mix(e,f1,f.x),mix(g,h,f.x),f.y),f.z);
+
+const float PI = 3.14159265359;
+const vec3 SUN_DIRECTION = normalize(vec3(-0.40, 0.52, -0.75));
+
+float hash31(vec3 p) {
+    p = fract(p * 0.1031);
+    p += dot(p, p.yzx + 33.33);
+    return fract((p.x + p.y) * p.z);
 }
-vec3 fresnelSchlick(float c,vec3 F0){return F0+(1.0-F0)*pow(clamp(1.0-c,0.0,1.0),5.0);}
-float distributionGGX(vec3 N,vec3 H,float r){float a=r*r,a2=a*a,n=max(dot(N,H),0.0),n2=n*n,d=n2*(a2-1.0)+1.0;return a2/max(PI*d*d,0.0001);}
-float geometrySchlickGGX(float n,float r){float k=(r+1.0);k=k*k/8.0;return n/max(n*(1.0-k)+k,0.0001);}
-float geometrySmith(vec3 N,vec3 V,vec3 L,float r){return geometrySchlickGGX(max(dot(N,V),0.0),r)*geometrySchlickGGX(max(dot(N,L),0.0),r);}
-vec3 aces(vec3 c){return clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);}
-void main(){
- float rough=clamp(material.x,0.045,1.0),metal=clamp(material.y,0.0,1.0);
- if(material.z>0.5){outColor=vec4(aces(albedo*1.18),1.0);return;}
- vec3 N=normalize(worldNormal),V=normalize(vec3(0.0,1.72,10.0)-worldPosition);
- vec3 L=normalize(vec3(-0.40,0.52,-0.75)),H=normalize(V+L);
- float detail=noise3(worldPosition*2.4)*0.72+noise3(worldPosition*9.0)*0.28;
- vec3 base=max(albedo*(1.0+(detail-0.5)*(rough>0.5?0.075:0.018)),vec3(0.0));
- vec3 F0=mix(vec3(0.04),base,metal),F=fresnelSchlick(max(dot(H,V),0.0),F0);
- float D=distributionGGX(N,H,rough),G=geometrySmith(N,V,L,rough);
- vec3 spec=(D*G*F)/max(4.0*max(dot(N,V),0.0)*max(dot(N,L),0.0),0.0001);
- vec3 kd=(vec3(1.0)-F)*(1.0-metal);
- vec3 direct=(kd*base/PI+spec)*vec3(3.2,2.95,2.55)*max(dot(N,L),0.0);
- float skyFill=mix(0.22,0.42,clamp(N.y*0.5+0.5,0.0,1.0));
- vec3 ambient=base*vec3(0.22,0.34,0.48)*skyFill;
- float distanceToCamera=length(worldPosition-vec3(0.0,1.72,10.0));
- float haze=smoothstep(48.0,145.0,distanceToCamera)*0.34;
- vec3 color=mix(direct+ambient,vec3(0.40,0.62,0.82),haze);
- outColor=vec4(aces(color),1.0);
+
+float noise3(vec3 p) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash31(i);
+    float b = hash31(i + vec3(1,0,0));
+    float c = hash31(i + vec3(0,1,0));
+    float d = hash31(i + vec3(1,1,0));
+    float e = hash31(i + vec3(0,0,1));
+    float f1 = hash31(i + vec3(1,0,1));
+    float g = hash31(i + vec3(0,1,1));
+    float h = hash31(i + vec3(1,1,1));
+    return mix(
+        mix(mix(a,b,f.x),mix(c,d,f.x),f.y),
+        mix(mix(e,f1,f.x),mix(g,h,f.x),f.y),
+        f.z
+    );
+}
+
+float hash21(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+float noise2(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash21(i);
+    float b = hash21(i + vec2(1.0, 0.0));
+    float c = hash21(i + vec2(0.0, 1.0));
+    float d = hash21(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float cloudFbm(vec2 p) {
+    float value = 0.0;
+    float amplitude = 0.55;
+    value += noise2(p) * amplitude;
+    p = p * 2.03 + vec2(17.1, 9.2);
+    amplitude *= 0.5;
+    value += noise2(p) * amplitude;
+    p = p * 2.01 + vec2(7.7, 23.4);
+    amplitude *= 0.5;
+    value += noise2(p) * amplitude;
+    return value / 0.9625;
+}
+
+vec3 fresnelSchlick(float c, vec3 F0) {
+    return F0 + (1.0 - F0) * pow(clamp(1.0 - c, 0.0, 1.0), 5.0);
+}
+
+float distributionGGX(vec3 N, vec3 H, float r) {
+    float a = r*r;
+    float a2 = a*a;
+    float n = max(dot(N,H),0.0);
+    float n2 = n*n;
+    float d = n2*(a2-1.0)+1.0;
+    return a2/max(PI*d*d,0.0001);
+}
+
+float geometrySchlickGGX(float n, float r) {
+    float k = (r+1.0);
+    k = k*k/8.0;
+    return n/max(n*(1.0-k)+k,0.0001);
+}
+
+float geometrySmith(vec3 N, vec3 V, vec3 L, float r) {
+    return geometrySchlickGGX(max(dot(N,V),0.0),r) *
+           geometrySchlickGGX(max(dot(N,L),0.0),r);
+}
+
+vec3 aces(vec3 c) {
+    return clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
+}
+
+float rayleighPhase(float cosineAngle) {
+    return 0.75 * (1.0 + cosineAngle*cosineAngle);
+}
+
+float miePhase(float cosineAngle) {
+    const float g = 0.78;
+    float g2 = g*g;
+    float denominator = pow(max(1.0 + g2 - 2.0*g*cosineAngle, 0.025), 1.5);
+    return (1.0-g2) / (4.0*PI*denominator);
+}
+
+vec3 atmosphericSky(vec3 direction) {
+    float elevation = clamp(direction.y, 0.0, 1.0);
+    float cosineSun = clamp(dot(direction, SUN_DIRECTION), -1.0, 1.0);
+    float angularSun = acos(cosineSun);
+
+    float horizonAmount = pow(1.0-elevation, 4.5);
+    vec3 zenith = vec3(0.075, 0.22, 0.53);
+    vec3 horizon = vec3(0.56, 0.70, 0.83);
+    vec3 sky = mix(zenith, horizon, horizonAmount);
+
+    // Approximate atmospheric optical depth: blue wavelengths scatter more
+    // strongly, while the long path through the horizon warms the sky.
+    float airMass = 1.0 / max(elevation + 0.12, 0.12);
+    vec3 betaRayleigh = vec3(0.18, 0.075, 0.028);
+    vec3 transmittance = exp(-betaRayleigh * min(airMass, 8.0));
+    float phaseR = rayleighPhase(cosineSun);
+    float phaseM = miePhase(cosineSun);
+    vec3 inScattering =
+        vec3(0.16, 0.34, 0.72) * phaseR * 0.24 +
+        vec3(1.0, 0.61, 0.34) * phaseM * 0.18;
+    sky = sky * (0.72 + 0.28*transmittance) + inScattering;
+
+    // Warm low-angle light creates a natural horizon glow around the sun.
+    float solarHaze = exp(-angularSun * 5.2) * (0.10 + 0.22*horizonAmount);
+    sky += vec3(1.0, 0.53, 0.25) * solarHaze;
+
+    // Procedural high, broken tropical cloud layer. It is intentionally
+    // inexpensive and does not require textures or extra draw calls.
+    vec2 cloudUV = direction.xz / max(direction.y + 0.24, 0.28);
+    cloudUV *= 2.15;
+    float cloudNoise = cloudFbm(cloudUV);
+    float cloudBand = smoothstep(0.035, 0.18, elevation) *
+                      (1.0 - smoothstep(0.70, 0.92, elevation));
+    float cloudCoverage = smoothstep(0.59, 0.76, cloudNoise) * cloudBand;
+    float cloudFacing = clamp(dot(direction, SUN_DIRECTION)*0.5+0.5,0.0,1.0);
+    vec3 cloudShadow = vec3(0.43, 0.53, 0.68);
+    vec3 cloudLit = vec3(1.0, 0.94, 0.80);
+    vec3 cloudColor = mix(cloudShadow, cloudLit, pow(cloudFacing,0.7));
+    sky = mix(sky, cloudColor, cloudCoverage*0.46);
+
+    // Analytic sun shafts and a soft aureole. These create directional
+    // atmospheric streaks; true cloud-shadowed volumetric ray marching is
+    // a separate, more expensive renderer feature.
+    vec3 referenceUp = abs(SUN_DIRECTION.y) < 0.94
+        ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0);
+    vec3 tangent = normalize(cross(SUN_DIRECTION, referenceUp));
+    vec3 bitangent = normalize(cross(SUN_DIRECTION, tangent));
+    float radialAngle = atan(dot(direction,bitangent),dot(direction,tangent));
+    float rayPattern = pow(abs(sin(radialAngle*34.0 +
+                                  sin(radialAngle*7.0)*1.8)), 13.0);
+    float rayEnvelope = exp(-angularSun*2.5) *
+                        (1.0-smoothstep(0.025,0.34,angularSun));
+    float sunRays = rayPattern * rayEnvelope * (0.035 + 0.10*cloudBand);
+    sky += vec3(1.0,0.78,0.49) * sunRays;
+
+    float innerGlow = exp(-angularSun*18.0);
+    float outerGlow = exp(-angularSun*4.2);
+    sky += vec3(1.0,0.78,0.48) * (innerGlow*0.20 + outerGlow*0.075);
+
+    // A compact solar disc is drawn by the existing spherical sun mesh.
+    // This final glow keeps its edge integrated with the atmosphere.
+    float discHalo = smoothstep(0.9994,0.99992,cosineSun);
+    sky += vec3(1.0,0.83,0.61) * discHalo * 0.10;
+
+    return sky;
+}
+
+void main() {
+    float rough = clamp(material.x,0.045,1.0);
+    float metal = clamp(material.y,0.0,1.0);
+
+    if (material.z > 0.5) {
+        // The sky dome uses blue values above 0.82; the sun and HUD retain
+        // their original emissive vertex colors.
+        bool isSky = albedo.b > 0.82 && albedo.r < 0.80;
+        if (isSky) {
+            vec3 skyDirection = normalize(worldPosition);
+            outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);
+        } else {
+            outColor = vec4(aces(albedo*1.18),1.0);
+        }
+        return;
+    }
+
+    vec3 N = normalize(worldNormal);
+    vec3 V = normalize(vec3(0.0,1.72,10.0)-worldPosition);
+    vec3 L = SUN_DIRECTION;
+    vec3 H = normalize(V+L);
+
+    float detail = noise3(worldPosition*2.4)*0.72 +
+                   noise3(worldPosition*9.0)*0.28;
+    vec3 base = max(
+        albedo*(1.0+(detail-0.5)*(rough>0.5?0.075:0.018)),
+        vec3(0.0)
+    );
+
+    vec3 F0 = mix(vec3(0.04),base,metal);
+    vec3 F = fresnelSchlick(max(dot(H,V),0.0),F0);
+    float D = distributionGGX(N,H,rough);
+    float G = geometrySmith(N,V,L,rough);
+    vec3 spec = (D*G*F) /
+        max(4.0*max(dot(N,V),0.0)*max(dot(N,L),0.0),0.0001);
+    vec3 kd = (vec3(1.0)-F)*(1.0-metal);
+    vec3 direct = (kd*base/PI+spec) *
+        vec3(3.2,2.95,2.55) * max(dot(N,L),0.0);
+
+    float skyFill = mix(0.22,0.42,clamp(N.y*0.5+0.5,0.0,1.0));
+    vec3 ambient = base*vec3(0.22,0.34,0.48)*skyFill;
+
+    float distanceToCamera =
+        length(worldPosition-vec3(0.0,1.72,10.0));
+    float haze = 1.0-exp(-distanceToCamera*0.0065);
+    haze = clamp(haze,0.0,0.62);
+    float viewElevation = normalize(worldPosition-vec3(0.0,1.72,10.0)).y;
+    vec3 fogColor = mix(
+        vec3(0.59,0.72,0.82),
+        vec3(0.31,0.49,0.75),
+        smoothstep(0.02,0.75,viewElevation)
+    );
+    float sunFog = pow(max(dot(
+        normalize(worldPosition-vec3(0.0,1.72,10.0)),
+        SUN_DIRECTION),0.0),8.0);
+    fogColor += vec3(1.0,0.55,0.28)*sunFog*0.12;
+
+    vec3 color = mix(direct+ambient,fogColor,haze);
+    outColor = vec4(aces(color),1.0);
 }
