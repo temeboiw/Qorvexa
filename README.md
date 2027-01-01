@@ -345,9 +345,9 @@ environment and run:
 
 ```bash
 cd ~/Qorvexa
-./tools/teleport.sh 0.1km
-./tools/teleport.sh 4.4km
-./tools/teleport.sh 250m
+bash ./tools/teleport.sh 0.1km
+bash ./tools/teleport.sh 4.4km
+bash ./tools/teleport.sh 250m
 ```
 
 The command sends a live request to the running renderer through a local
