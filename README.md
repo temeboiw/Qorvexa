@@ -306,3 +306,19 @@ camera-centred terrain regeneration, and terrain collision matching the full
 river/lake basin function are still future work. The LOD is per-sector index
 decimation, and the culling operates on terrain sectors; individual vegetation
 and prop culling has not yet been added.
+
+
+## Graphics V9 — Free-flight camera
+
+Press **F** to toggle free-flight mode.
+
+While flying:
+- **W/A/S/D** — move in the camera's look direction and strafe.
+- **Space** — rise vertically.
+- **X** — descend vertically.
+- **E** — move five times faster.
+- **Mouse / right-side touch drag** — look around.
+
+Flight mode disables gravity and ground-height snapping, so the camera can
+climb above the island, cross the river and lakes from the air, and explore
+the full 124 km landscape. Press **F** again to return to walking mode.
