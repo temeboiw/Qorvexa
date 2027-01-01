@@ -1208,6 +1208,7 @@ struct VulkanRenderer::Impl {
 
         std::vector<Vertex> vertices;
         std::vector<std::uint32_t> indices;
+        road_lane_segments.clear();
         world_first_index = 0;
 
         auto add_triangle = [&](const std::array<float,3>& a,
