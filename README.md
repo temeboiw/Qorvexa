@@ -593,11 +593,14 @@ five adjoining named districts around the downtown spawn:
 - **Azure Coast** — the coastal residential district with varied house and roof styles.
 - **Ironwood** — workshops, small commercial buildings and practical low-rise housing.
 
-The local street grid uses roughly 62 m spacing. Each district has thirteen
-gently curved streets in each direction, short blocks and curved connectors
-between district edges. Road geometry is sampled along the curves, with
-rounded ends and filled junction aprons. Each road carries two directional
-lane-centre paths exposed through `VulkanRenderer::GetRoadLaneSegments()`.
+The previous rigid tic-tac-toe street grid has been replaced by an organic
+procedural layout across every district. Street spacing and endpoints vary by
+district and street, control points bow independently to create non-parallel
+curves, and two offset diagonal boulevards cut across each district. The
+resulting spline crossings generate their junction aprons and lane metadata;
+the roads are not merely curved copies of a regular square grid. Each road
+carries two directional lane-centre paths exposed through
+`VulkanRenderer::GetRoadLaneSegments()`.
 
 Residential lots are denser and use four small detached homes per lot cluster.
 Front doors and porches are rotated toward the nearest street. Some homes have
@@ -673,10 +676,12 @@ blocks.
 7. Bayside
 8. Cypress Grove
 
-Each district has its own generated street grid, lane data, house placement,
-shops and city chunks. District grids overlap at their edges to create
-connected urban areas. The central city remains the initial spawn location;
-the other three cities are placed separately across the island.
+Each district has its own irregular curved street plan, diagonal connectors,
+lane data, house placement, shops and city chunks. Adjacent sections remain
+connected, while each section receives a distinct road rhythm so the four
+cities do not repeat one identical square-grid template. The central city
+remains the initial spawn location; the other three cities are placed
+separately across the island.
 
 This is still procedural city geometry rather than a surveyed real-world map.
 The new island and city layout has not yet been compiled or visually tested
