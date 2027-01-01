@@ -477,10 +477,12 @@ vec3 atmosphericSky(vec3 direction) {
 
     // Orbital background LOD: nearby terrain remains the detailed playable
     // mesh, while the curved global planet appears beyond the atmosphere.
-    float planetHit = 0.0;
-    vec3 planet = renderGlobalPlanet(direction, pushData.cameraTime.w, planetHit);
     float orbitalBlend = smoothstep(8000.0, 24000.0, altitudeMetres);
-    sky = mix(sky, planet, planetHit * orbitalBlend);
+    if (orbitalBlend > 0.001) {
+        float planetHit = 0.0;
+        vec3 planet = renderGlobalPlanet(direction, pushData.cameraTime.w, planetHit);
+        sky = mix(sky, planet, planetHit * orbitalBlend);
+    }
 
     // A compact atmospheric aureole is scattering, not a fake solar texture.
     // It naturally vanishes with the atmosphere while the stellar disc stays.
