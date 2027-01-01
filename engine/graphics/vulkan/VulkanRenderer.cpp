@@ -360,6 +360,10 @@ struct VulkanRenderer::Impl {
         std::vector<VkPhysicalDevice> devices(count);
         vkEnumeratePhysicalDevices(instance, &count, devices.data());
 
+        int best_score = std::numeric_limits<int>::min();
+        VkPhysicalDevice best_device = VK_NULL_HANDLE;
+        VkPhysicalDeviceProperties best_properties{};
+
         for (VkPhysicalDevice candidate : devices) {
             const QueueFamilies queues = FindQueueFamilies(candidate);
             if (!queues.Complete() ||
@@ -378,16 +382,36 @@ struct VulkanRenderer::Impl {
                 continue;
             }
 
-            physical_device = candidate;
             VkPhysicalDeviceProperties properties{};
             vkGetPhysicalDeviceProperties(candidate, &properties);
-            Logger::Info(
-                std::string("Vulkan device: ") + properties.deviceName);
-            return true;
+
+            int score = 0;
+            switch (properties.deviceType) {
+                case VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU: score = 5000; break;
+                case VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU: score = 4000; break;
+                case VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU: score = 2500; break;
+                case VK_PHYSICAL_DEVICE_TYPE_CPU: score = 1000; break;
+                default: score = 500; break;
+            }
+            score += static_cast<int>(std::min(properties.limits.maxImageDimension2D, 16384u) / 64u);
+            if (score > best_score) {
+                best_score = score;
+                best_device = candidate;
+                best_properties = properties;
+            }
         }
 
-        Logger::Error("No Vulkan device supports graphics and X11 presentation.");
-        return false;
+        if (best_device == VK_NULL_HANDLE) {
+            Logger::Error("No Vulkan device supports graphics and X11 presentation.");
+            return false;
+        }
+
+        physical_device = best_device;
+        Logger::Info(std::string("Selected Vulkan device: ") + best_properties.deviceName);
+        Logger::Info(best_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU
+            ? "Vulkan is using a CPU software renderer; GPU acceleration is unavailable."
+            : "Vulkan hardware GPU selected.");
+        return true;
     }
 
     bool CreateLogicalDevice()
@@ -468,12 +492,9 @@ struct VulkanRenderer::Impl {
         vkGetPhysicalDeviceSurfacePresentModesKHR(
             physical_device, surface, &mode_count, modes.data());
 
-        VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
-        if (std::find(
-                modes.begin(), modes.end(),
-                VK_PRESENT_MODE_MAILBOX_KHR) != modes.end()) {
-            present_mode = VK_PRESENT_MODE_MAILBOX_KHR;
-        }
+        // FIFO is guaranteed by Vulkan, avoids an extra queued frame on
+        // mobile devices, and lets the display control pacing and power use.
+        const VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
 
         if (capabilities.currentExtent.width !=
             std::numeric_limits<std::uint32_t>::max()) {
@@ -489,7 +510,9 @@ struct VulkanRenderer::Impl {
                 capabilities.maxImageExtent.height);
         }
 
-        std::uint32_t image_count = capabilities.minImageCount + 1;
+        // Use the surface minimum to avoid allocating an unnecessary extra
+        // full-resolution swapchain image on memory-constrained mobile devices.
+        std::uint32_t image_count = capabilities.minImageCount;
         if (capabilities.maxImageCount > 0) {
             image_count = std::min(image_count, capabilities.maxImageCount);
         }
