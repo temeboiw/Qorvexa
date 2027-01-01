@@ -365,3 +365,14 @@ running and execute the helper from another proot shell.
 - Fog density varies with altitude and animated 3D weather noise, with directional sunlight scattering.
 - Replaced the upper-only sky hemisphere with a complete camera-following sphere. This closes the exposed lower horizon boundary that could appear as a black circular ring while flying at altitude.
 - The sky remains separate from surface fog integration, preserving the atmospheric sky and volumetric cloud rendering.
+
+
+## Graphics V11 — High-altitude space
+
+- Added an altitude-driven transition from atmospheric blue to deep black space, beginning above 12 km and reaching full space rendering near 85 km.
+- Added a procedural spherical star field with varied star colours and brightness, fixed to sky directions as the camera rotates.
+- Added a tilted Milky Way band with layered dust lanes and faint nebula structure.
+- Space rendering is restricted to the sky above the local horizon so stars do not appear across the ground-facing half of the view.
+- The solar disc remains visible through the transition. Volumetric clouds remain in the lower atmosphere and are not rendered as a flat overlay.
+
+Use the live shell teleport to explore the transition, for example: bash tools/teleport.sh 20km, bash tools/teleport.sh 50km, and bash tools/teleport.sh 100km. This is a real-time procedural visual approximation; it does not yet include a physically modelled spherical Earth, orbital objects, or astronomical catalogues.
