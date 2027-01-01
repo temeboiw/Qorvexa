@@ -1816,6 +1816,7 @@ struct VulkanRenderer::Impl {
                 float width_b = 12.0f;
             };
             std::vector<Junction> junctions;
+            constexpr float min_crossing_sine=0.26f; // about 15 degrees
             for(std::size_t ra=0;ra<road_paths.size();++ra) {
                 for(std::size_t rb=ra+1;rb<road_paths.size();++rb) {
                     const auto& pa=road_paths[ra];
@@ -1833,7 +1834,7 @@ struct VulkanRenderer::Impl {
                             const float slen=std::sqrt(sx*sx+sz*sz);
                             if(slen<0.001f) continue;
                             const float denominator=rx*sz-rz*sx;
-                            if(std::abs(denominator)<0.0001f) continue;
+                            if(std::abs(denominator)<min_crossing_sine*rlen*slen) continue;
                             const float qx=d0[0]-a[0], qz=d0[1]-a[1];
                             const float t=(qx*sz-qz*sx)/denominator;
                             const float u=(qx*rz-qz*rx)/denominator;
@@ -1874,6 +1875,40 @@ struct VulkanRenderer::Impl {
                 }
                 return false;
             };
+            std::vector<std::array<float,4>> road_bounds;
+            for(const RoadPath& road:road_paths) {
+                std::array<float,4> box{road.points[0][0],road.points[0][1],
+                                        road.points[0][0],road.points[0][1]};
+                for(const auto& p:road.points) {
+                    box={std::min(box[0],p[0]),std::min(box[1],p[1]),
+                         std::max(box[2],p[0]),std::max(box[3],p[1])};
+                }
+                road_bounds.push_back(box);
+            }
+            const auto on_crossing_road=[&](const RoadPath& self,float x,float z,
+                                            float tx,float tz,float margin) {
+                for(std::size_t r=0;r<road_paths.size();++r) {
+                    const RoadPath& other=road_paths[r];
+                    if(other.id==self.id) continue;
+                    const float reach=other.width*0.5f+margin;
+                    const auto& box=road_bounds[r];
+                    if(x<box[0]-reach||x>box[2]+reach||z<box[1]-reach||z>box[3]+reach) continue;
+                    for(std::size_t i=0;i+1<other.points.size();++i) {
+                        const auto& a=other.points[i];
+                        const auto& b=other.points[i+1];
+                        if(std::min(a[0],b[0])>x+reach||std::max(a[0],b[0])<x-reach||
+                           std::min(a[1],b[1])>z+reach||std::max(a[1],b[1])<z-reach) continue;
+                        const float dx=b[0]-a[0],dz=b[1]-a[1];
+                        const float len2=std::max(dx*dx+dz*dz,0.0001f);
+                        // Ignore the continuation of the same street.
+                        if(std::abs(tx*dz-tz*dx)<min_crossing_sine*std::sqrt(len2)) continue;
+                        const float t=std::clamp(((x-a[0])*dx+(z-a[1])*dz)/len2,0.0f,1.0f);
+                        const float ex=x-a[0]-t*dx,ez=z-a[1]-t*dz;
+                        if(ex*ex+ez*ez<reach*reach) return true;
+                    }
+                }
+                return false;
+            };
             for(const RoadPath& path:road_paths) {
                 const float half_width=path.width*0.5f;
                 const auto point_y=[&](const std::array<float,2>& p) {
@@ -1884,7 +1919,6 @@ struct VulkanRenderer::Impl {
                     const auto& b=path.points[i+1];
                     const float mid_x=(a[0]+b[0])*0.5f;
                     const float mid_z=(a[1]+b[1])*0.5f;
-                    if(inside_junction(mid_x,mid_z,2.2f)) continue;
                     const float dx=b[0]-a[0], dz=b[1]-a[1];
                     const float length=std::max(std::sqrt(dx*dx+dz*dz),0.001f);
                     const float tx=dx/length, tz=dz/length;
@@ -1896,24 +1930,8 @@ struct VulkanRenderer::Impl {
                              {b[0]-nx*half_width+tx*overlap,y1,b[1]-nz*half_width+tz*overlap},
                              {a[0]-nx*half_width-tx*overlap,y0,a[1]-nz*half_width-tz*overlap},
                              asphalt);
-                    const float sidewalk_inner=half_width+0.18f;
-                    const float sidewalk_outer=half_width+2.45f;
-                    for(float side:{-1.0f,1.0f}) {
-                        const float ix=nx*side*sidewalk_inner,iz=nz*side*sidewalk_inner;
-                        const float ox=nx*side*sidewalk_outer,oz=nz*side*sidewalk_outer;
-                        add_quad({a[0]+ix-tx*overlap,y0+0.105f,a[1]+iz-tz*overlap},
-                                 {b[0]+ix+tx*overlap,y1+0.105f,b[1]+iz+tz*overlap},
-                                 {b[0]+ox+tx*overlap,y1+0.105f,b[1]+oz+tz*overlap},
-                                 {a[0]+ox-tx*overlap,y0+0.105f,a[1]+oz-tz*overlap},
-                                 {0.48f,0.48f,0.45f});
-                        const float curb_inner=half_width-0.05f;
-                        const float curb_outer=half_width+0.22f;
-                        add_quad({a[0]+nx*side*curb_inner,y0+0.09f,a[1]+nz*side*curb_inner},
-                                 {b[0]+nx*side*curb_inner,y1+0.09f,b[1]+nz*side*curb_inner},
-                                 {b[0]+nx*side*curb_outer,y1+0.09f,b[1]+nz*side*curb_outer},
-                                 {a[0]+nx*side*curb_outer,y0+0.09f,a[1]+nz*side*curb_outer},
-                                 {0.67f,0.66f,0.61f});
-                    }
+                    // Traffic lanes keep their original junction stop zones.
+                    if(!inside_junction(mid_x,mid_z,2.2f))
                     for(int direction=0;direction<2;++direction) {
                         const float sign=direction==0?1.0f:-1.0f;
                         const float lane_offset=sign*path.width*0.25f;
@@ -1929,24 +1947,64 @@ struct VulkanRenderer::Impl {
                         lane.direction=static_cast<std::uint8_t>(direction);
                         road_lane_segments.push_back(lane);
                     }
+                    // Work out which paint, curb and sidewalk strips are clear
+                    // along this segment. Near junctions it is tested in short
+                    // steps, and equal neighbouring steps are merged into one
+                    // quad so the geometry stays small.
                     const float edge_offset=half_width-0.62f;
-                    const float mark_width=0.13f;
-                    for(float side:{-1.0f,1.0f}) {
-                        const float ox=nx*side*edge_offset,oz=nz*side*edge_offset;
-                        const float mx=-tz*mark_width*0.5f,mz=tx*mark_width*0.5f;
-                        add_quad({a[0]+ox+mx,y0+0.045f,a[1]+oz+mz},
-                                 {b[0]+ox+mx,y1+0.045f,b[1]+oz+mz},
-                                 {b[0]+ox-mx,y1+0.045f,b[1]+oz-mz},
-                                 {a[0]+ox-mx,y0+0.045f,a[1]+oz-mz},
-                                 {0.82f,0.82f,0.73f});
-                    }
-                    if((i%8)<4) {
-                        const float mx=nx*mark_width*0.5f,mz=nz*mark_width*0.5f;
-                        add_quad({a[0]+mx,y0+0.05f,a[1]+mz},
-                                 {b[0]+mx,y1+0.05f,b[1]+mz},
-                                 {b[0]-mx,y1+0.05f,b[1]-mz},
-                                 {a[0]-mx,y0+0.05f,a[1]-mz},
-                                 {0.92f,0.72f,0.20f});
+                    const auto along=[&](float f) {
+                        return std::array<float,2>{a[0]+dx*f,a[1]+dz*f};
+                    };
+                    const auto clear_mask=[&](const std::array<float,2>& m) {
+                        unsigned mask=0;
+                        const bool paint=!inside_junction(m[0],m[1],3.2f);
+                        const auto clear=[&](float off,float margin) {
+                            return !on_crossing_road(path,m[0]+nx*off,m[1]+nz*off,tx,tz,margin);
+                        };
+                        for(int k=0;k<2;++k) {
+                            const float side=k==0?-1.0f:1.0f;
+                            if(clear(side*(half_width+1.31f),1.15f)) mask|=1u<<k;
+                            if(clear(side*(half_width+0.08f),0.16f)) mask|=4u<<k;
+                            if(paint && clear(side*edge_offset,0.1f)) mask|=16u<<k;
+                        }
+                        if(paint && (i%8)<4 && clear(0.0f,0.1f)) mask|=64u;
+                        return mask;
+                    };
+                    const int pieces=inside_junction(mid_x,mid_z,length+half_width+8.0f)
+                        ?std::max(1,static_cast<int>(std::ceil(length/0.75f))):1;
+                    int first=0;
+                    unsigned mask=clear_mask(along(0.5f/pieces));
+                    for(int piece=1;piece<=pieces;++piece) {
+                        const unsigned next=piece<pieces
+                            ?clear_mask(along((piece+0.5f)/pieces)):~0u;
+                        if(next==mask) continue;
+                        const auto p0=along(static_cast<float>(first)/pieces);
+                        const auto p1=along(static_cast<float>(piece)/pieces);
+                        const float h0=point_y(p0),h1=point_y(p1);
+                        // A strip between two lateral offsets, lifted above the road.
+                        const auto strip=[&](float from,float to,float lift,float extend,
+                                             const std::array<float,3>& colour) {
+                            const float ex=tx*extend,ez=tz*extend;
+                            add_quad({p0[0]+nx*from-ex,h0+lift,p0[1]+nz*from-ez},
+                                     {p1[0]+nx*from+ex,h1+lift,p1[1]+nz*from+ez},
+                                     {p1[0]+nx*to+ex,h1+lift,p1[1]+nz*to+ez},
+                                     {p0[0]+nx*to-ex,h0+lift,p0[1]+nz*to-ez},colour);
+                        };
+                        for(int k=0;k<2;++k) {
+                            const float side=k==0?-1.0f:1.0f;
+                            if(mask&(1u<<k))
+                                strip(side*(half_width+0.18f),side*(half_width+2.45f),
+                                      0.105f,0.12f,{0.48f,0.48f,0.45f});
+                            if(mask&(4u<<k))
+                                strip(side*(half_width-0.05f),side*(half_width+0.22f),
+                                      0.09f,0.0f,{0.67f,0.66f,0.61f});
+                            if(mask&(16u<<k))
+                                strip(side*edge_offset+0.065f,side*edge_offset-0.065f,
+                                      0.045f,0.0f,{0.82f,0.82f,0.73f});
+                        }
+                        if(mask&64u) strip(0.065f,-0.065f,0.05f,0.0f,{0.92f,0.72f,0.20f});
+                        first=piece;
+                        mask=next;
                     }
                 }
                 // Place streetlights only on unobstructed road sections.
@@ -1962,6 +2020,7 @@ struct VulkanRenderer::Impl {
                     for(float side:{-1.0f,1.0f}) {
                         const float lx=p[0]+nx*side*(half_width+3.1f);
                         const float lz=p[1]+nz*side*(half_width+3.1f);
+                        if(on_crossing_road(path,lx,lz,-nz,nx,0.6f)) continue;
                         const float pole_top=base_y+5.8f;
                         const std::array<float,3> pole{0.20f,0.21f,0.22f};
                         add_quad({lx-0.075f,base_y,lz},{lx+0.075f,base_y,lz},
@@ -1980,7 +2039,6 @@ struct VulkanRenderer::Impl {
                     }
                 }
                 const auto add_cap=[&](const std::array<float,2>& center) {
-                    if(inside_junction(center[0],center[1],half_width+1.0f)) return;
                     const float y=point_y(center)+0.012f;
                     const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
                     vertices.push_back({{center[0],y,center[1]},{asphalt[0],asphalt[1],asphalt[2]}});
@@ -2003,19 +2061,20 @@ struct VulkanRenderer::Impl {
                 const Junction& junction=junctions[junction_index];
                 const float jx=junction.position[0], jz=junction.position[1];
                 const float radius=junction.radius;
-                const float y=terrain_height(jx,jz)+0.98f;
-                const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
-                vertices.push_back({{jx,y,jz},{asphalt[0],asphalt[1],asphalt[2]}});
-                constexpr int steps=40;
-                for(int k=0;k<=steps;++k) {
+                // Concentric rings sample the terrain so the apron sits flush
+                // with the road ribbons on slopes.
+                constexpr int steps=24;
+                constexpr int rings=2;
+                const auto apron_point=[&](int ring,int k) {
+                    const float r=radius*ring/rings;
                     const float angle=2.0f*pi*k/steps;
-                    vertices.push_back({{jx+std::cos(angle)*radius,y,
-                                         jz+std::sin(angle)*radius},
-                                        {asphalt[0],asphalt[1],asphalt[2]}});
-                }
-                for(int k=0;k<steps;++k)
-                    indices.insert(indices.end(),{base,base+2u+static_cast<std::uint32_t>(k),
-                                                   base+1u+static_cast<std::uint32_t>(k)});
+                    const float x=jx+std::cos(angle)*r,z=jz+std::sin(angle)*r;
+                    return std::array<float,3>{x,terrain_height(x,z)+0.828f,z};
+                };
+                for(int ring=0;ring<rings;++ring)
+                    for(int k=0;k<steps;++k)
+                        add_quad(apron_point(ring,k),apron_point(ring,k+1),
+                                 apron_point(ring+1,k+1),apron_point(ring+1,k),asphalt);
 
                 // Crosswalks follow each road's own heading, so curved and
                 // diagonal streets no longer receive axis-aligned markings.
@@ -2035,10 +2094,13 @@ struct VulkanRenderer::Impl {
                             const float az=cz+nz*(across-0.34f);
                             const float bx=cx+nx*(across+0.34f);
                             const float bz=cz+nz*(across+0.34f);
-                            add_quad({ax-tx*along,y+0.035f,az-tz*along},
-                                     {bx-tx*along,y+0.035f,bz-tz*along},
-                                     {bx+tx*along,y+0.035f,bz+tz*along},
-                                     {ax+tx*along,y+0.035f,az+tz*along},
+                            const auto paint_point=[&](float x,float z) {
+                                return std::array<float,3>{x,terrain_height(x,z)+0.875f,z};
+                            };
+                            add_quad(paint_point(ax-tx*along,az-tz*along),
+                                     paint_point(bx-tx*along,bz-tz*along),
+                                     paint_point(bx+tx*along,bz+tz*along),
+                                     paint_point(ax+tx*along,az+tz*along),
                                      {0.86f,0.86f,0.80f});
                         }
                     }
