@@ -705,3 +705,24 @@ on the target Mali GPU.
 The motorway geometry is procedural and is not yet a complete traffic system:
 AI vehicles, merging/yield behaviour, toll plazas, animated signs, and
 navigation routing are not implemented.
+
+
+## City skyline expansion and road-safe placement
+
+- Added 20 additional mid/high-rise buildings: seven in Solstice City,
+  six in Port Aurora and seven in Grand Leonida. Coral Bay retains its
+  intentionally low-rise coastal character.
+- New towers use varied heights, footprints, facade colours and repeated
+  window bands, and are included in the existing distant-building LOD list.
+- A procedural road-clearance placement guard checks each proposed tower
+  against every segment of the district's sampled road splines.
+- The guard reserves the road carriageway and sidewalk width, then adds a
+  building-footprint safety margin. A candidate that intersects this
+  clearance zone is rejected instead of generating on top of a road.
+- Placement candidates are centred in city blocks between road lines; the
+  clearance test also accounts for curved road segments.
+
+This is a runtime placement rule in the world generator, not a separate
+post-build cleanup tool. It checks the generated city road splines; motorway
+corridors outside the local district road grids are not yet part of this
+tower-placement query.
