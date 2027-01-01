@@ -386,3 +386,16 @@ Use the live shell teleport to explore the transition, for example: bash tools/t
 - Increased and neutralized the renderer's exposure-normalized direct solar illumination so surfaces receive consistent daylight according to their orientation to the Sun.
 
 The renderer still uses a fixed solar direction and an exposure-normalized lighting model; it does not yet implement a physically calibrated camera exposure, full spectral radiative transfer, dynamic orbital position, or shadow maps. The 1 AU and solar-radius constants determine the true apparent disc size, while the distant light direction represents sunlight across the local scene.
+
+
+## Graphics V13 — Global seven-island planet
+
+- Added a curved global planet at orbital altitude, using a 6,371 km planetary radius.
+- The globe is rendered as a ray/sphere intersection in the sky background, so the planet remains visible even when local terrain is outside the camera's near-world LOD and draw range.
+- Added seven large procedural continental islands distributed over the spherical surface, surrounded by deep ocean.
+- Added broad terrain variation, polar ice, a moving cloud layer, directional day/night lighting, and a thin blue atmospheric limb.
+- The global planet fades in from 8 km to 24 km altitude. Below that, the detailed local Finnish island remains the main playable terrain.
+- The local terrain retains four distance-selected mesh LODs and frustum culling; the orbital globe is the far-distance planetary LOD.
+- The Sun remains a directional solar light source. Its apparent disc is derived from the real solar radius (696,340 km) and Earth–Sun distance (149,597,870.7 km); the atmospheric aureole is scattering, not a textured Sun image.
+
+This is a procedural planetary-scale game world, not a full astronomical simulator. The seven landmasses are generated from spherical procedural shapes; they are not geologically simulated or based on real-world continent maps. The local 124 km Finnish terrain is still the detailed near-field play area, while the global sphere provides the correct curved planetary silhouette and island layout from space.
