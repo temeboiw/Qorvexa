@@ -346,6 +346,7 @@ struct VulkanRenderer::Impl {
     VkQueryPool city_occlusion_queries = VK_NULL_HANDLE;
     std::vector<CityChunkDraw> city_chunks;
     std::vector<VkBool32> city_occlusion_visible;
+    std::vector<VkBool32> city_query_pending;
     bool occlusion_has_frame = false;
     std::uint32_t building_first_index = 0;
     std::uint32_t building_index_count = 0;
@@ -2028,6 +2029,7 @@ struct VulkanRenderer::Impl {
                 Logger::Warning("Occlusion query pool unavailable; city chunks will use frustum culling only.");
             } else {
                 city_occlusion_visible.assign(city_chunks.size(),VK_TRUE);
+                city_query_pending.assign(city_chunks.size(),VK_FALSE);
             }
         }
 
@@ -2206,14 +2208,15 @@ struct VulkanRenderer::Impl {
 
         vkWaitForFences(device, 1, &in_flight, VK_TRUE, UINT64_MAX);
         if(city_occlusion_queries!=VK_NULL_HANDLE && occlusion_has_frame) {
-            std::vector<std::uint64_t> samples(city_chunks.size(),1);
-            const VkResult query_status=vkGetQueryPoolResults(
-                device,city_occlusion_queries,0,static_cast<std::uint32_t>(city_chunks.size()),
-                samples.size()*sizeof(std::uint64_t),samples.data(),sizeof(std::uint64_t),
-                VK_QUERY_RESULT_64_BIT);
-            if(query_status==VK_SUCCESS) {
-                for(std::size_t i=0;i<samples.size();++i)
-                    city_occlusion_visible[i]=samples[i]>0?VK_TRUE:VK_FALSE;
+            for(std::size_t i=0;i<city_query_pending.size();++i) {
+                if(city_query_pending[i]==VK_FALSE) continue;
+                std::uint64_t samples=1;
+                const VkResult query_status=vkGetQueryPoolResults(
+                    device,city_occlusion_queries,static_cast<std::uint32_t>(i),1,
+                    sizeof(samples),&samples,sizeof(samples),VK_QUERY_RESULT_64_BIT);
+                if(query_status==VK_SUCCESS)
+                    city_occlusion_visible[i]=samples>0?VK_TRUE:VK_FALSE;
+                city_query_pending[i]=VK_FALSE;
             }
         }
 
@@ -2497,6 +2500,7 @@ struct VulkanRenderer::Impl {
                     building_first_index,0,chunk.proxy_instance);
                 vkCmdEndQuery(command,city_occlusion_queries,
                               static_cast<std::uint32_t>(i));
+                city_query_pending[i]=VK_TRUE;
             }
             if(was_occluded) continue;
 
