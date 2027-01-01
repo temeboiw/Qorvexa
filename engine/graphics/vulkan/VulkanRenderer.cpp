@@ -2021,10 +2021,35 @@ struct VulkanRenderer::Impl {
                                     {{0.83f,0.58f,0.48f}},{{0.68f,0.75f,0.72f}},
                                     {{0.86f,0.81f,0.68f}},{{0.71f,0.68f,0.59f}}
                                 }};
-                                const auto& wall=walls[static_cast<std::size_t>(
+                                auto wall=walls[static_cast<std::size_t>(
                                     variation*static_cast<float>(walls.size()))%walls.size()];
-                                const int roof_style=static_cast<int>(
-                                    variation*17.0f+home*3.0f+city.kind)%4;
+                                // Each district gets its own restrained
+                                // architectural palette instead of one city-wide tint.
+                                if(city.kind==1) {
+                                    wall=home%2==0?std::array<float,3>{0.86f,0.78f,0.65f}
+                                                  :std::array<float,3>{0.79f,0.72f,0.61f};
+                                } else if(city.kind==2) {
+                                    const std::array<std::array<float,3>,3> calle{{
+                                        {{0.82f,0.61f,0.53f}},{{0.68f,0.76f,0.70f}},
+                                        {{0.79f,0.70f,0.57f}}
+                                    }};
+                                    wall=calle[static_cast<std::size_t>(home)%calle.size()];
+                                } else if(city.kind==3) {
+                                    wall=home%2==0?std::array<float,3>{0.84f,0.86f,0.82f}
+                                                  :std::array<float,3>{0.67f,0.78f,0.81f};
+                                } else if(city.kind==4) {
+                                    wall=home%2==0?std::array<float,3>{0.68f,0.69f,0.66f}
+                                                  :std::array<float,3>{0.75f,0.72f,0.65f};
+                                }
+                                const int roof_style=city.kind==1
+                                    ? (variation>0.62f?1:0)
+                                    : (city.kind==2
+                                        ? (home%3==0?2:(variation>0.65f?1:0))
+                                        : (city.kind==3
+                                            ? (variation>0.72f?2:0)
+                                            : (city.kind==4
+                                                ? (variation>0.5f?2:1)
+                                                : static_cast<int>(variation*17.0f+home*3.0f)%4)));
                                 const InstanceData house=make_instance(
                                     lot_x,ground+height*0.5f,lot_z,
                                     width,height,depth,wall,yaw);
