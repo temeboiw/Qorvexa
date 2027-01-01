@@ -1800,7 +1800,7 @@ struct VulkanRenderer::Impl {
                 road_paths.push_back(std::move(path));
             };
             const float span=cityHalf*0.96f;
-            // Seven gently bending avenues in each direction create short,
+            // Thirteen gently bending avenues in each direction create short,
             // connected blocks instead of three isolated roads.
             for(int line=-6;line<=6;++line) {
                 const float offset=static_cast<float>(line)*city.spacing;
@@ -1817,6 +1817,25 @@ struct VulkanRenderer::Impl {
                                 {city.x+offset+bend_b*0.25f,city.z+span},width);
             }
             if(city.kind==0) {
+                // Short curved connectors close the seams between the five
+                // adjoining district street grids.
+                add_curved_road({city.x-span,city.z},
+                                {city.x-span-8.0f,city.z+3.0f},
+                                {city.x-span-18.0f,city.z+3.0f},
+                                {city.x-span-26.0f,city.z},13.0f);
+                add_curved_road({city.x+span,city.z},
+                                {city.x+span+8.0f,city.z-3.0f},
+                                {city.x+span+18.0f,city.z-3.0f},
+                                {city.x+span+26.0f,city.z},13.0f);
+                add_curved_road({city.x-200.0f,city.z+span},
+                                {city.x-195.0f,city.z+span+8.0f},
+                                {city.x-195.0f,city.z+span+18.0f},
+                                {city.x-200.0f,city.z+span+26.0f},13.0f);
+                add_curved_road({city.x+200.0f,city.z+span},
+                                {city.x+205.0f,city.z+span+8.0f},
+                                {city.x+205.0f,city.z+span+18.0f},
+                                {city.x+200.0f,city.z+span+26.0f},13.0f);
+
                 const float bridge_z=river_z(city.x);
                 add_curved_road({city.x,city.z+span*0.72f},
                                 {city.x-95.0f,city.z+span*1.18f},
@@ -2703,7 +2722,11 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("Qorvexa Leonida-scale island, 20 km view distance, full scene frustum culling, downtown spawn, and camera ready.");
+        for(const CityStyle& district:cities) {
+            Logger::Info(std::string("City district ready: ")+district.name);
+        }
+        Logger::Info("City infrastructure: curved two-way roads, continuous sidewalks, driveways, garages, streetlights, zebra crossings and traffic signals.");
+        Logger::Info("Qorvexa five-district open world, 20 km view distance, full scene frustum culling and downtown spawn ready.");
         return true;
     }
 
