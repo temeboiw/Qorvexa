@@ -1,20 +1,66 @@
 # Qorvexa
 
-Qorvexa is a cross-platform game engine written in C++23.
+Qorvexa is a code-driven, cross-platform game engine written in C++23.
 
-## Targets
+## Target platforms
+
 - Windows
 - Linux
 - Android
 
-## Graphics
+## Planned graphics backends
+
 - Vulkan
 - WebGPU
 
 ## Scripting
-Qubic - A custom statically typed scripting language
-with native ahead-of-time compilation.
 
-## Architecture
-Modular, code-driven engine.
-No dedicated visual editor.
+Qubic is the planned custom, statically typed scripting language.
+It will use C++-inspired syntax and ahead-of-time native compilation.
+
+## Project principles
+
+- Modular engine architecture.
+- No dedicated visual editor.
+- Engine systems are developed incrementally.
+- Core engine code is written in C++23.
+
+## Current development status
+
+### Core V1
+
+- [x] Engine lifecycle: initialize, tick and shutdown.
+- [x] Engine state tracking.
+- [x] Basic application configuration.
+- [x] Core logging.
+- [x] Frame counter and delta-time measurement.
+
+### Not implemented yet
+
+- Platform and window management.
+- Continuous application loop.
+- Input.
+- Graphics backends.
+- Rendering.
+- Physics and audio.
+- Qubic compiler.
+
+## Build
+
+Requirements:
+
+- CMake 3.20 or newer.
+- A C++23-compatible compiler.
+
+Configure and build:
+
+```bash
+cmake -S . -B build
+cmake --build build -j
+```
+
+Run on Linux:
+
+```bash
+./build/Qorvexa
+```
