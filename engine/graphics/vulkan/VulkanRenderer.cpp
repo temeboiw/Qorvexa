@@ -2014,17 +2014,27 @@ struct VulkanRenderer::Impl {
                         city.z+(static_cast<float>(gz0)+1.5f)*city.spacing
                     };
                     const float half_extent=2.65f*city.spacing;
-                    chunk.radius=std::sqrt(2.0f*half_extent*half_extent+105.0f*105.0f)+25.0f;
+                    chunk.radius=std::sqrt(2.0f*half_extent*half_extent+145.0f*145.0f)+25.0f;
                     chunk.first_all=static_cast<std::uint32_t>(building_instances.size());
                     std::vector<InstanceData> far_instances;
 
                     for(int gz=gz0;gz<std::min(gz0+chunk_lots,half+1);++gz) {
                         for(int gx=gx0;gx<std::min(gx0+chunk_lots,half+1);++gx) {
-                            if(city.kind==0 && std::abs(gx)<=1 && std::abs(gz)<=1) continue;
+                            const bool skyline_lot =
+                                ((city.group==0 && city.section==0) ||
+                                 (city.group==1 && city.section==0) ||
+                                 (city.group==3 && city.section==0)) &&
+                                ((gx==0 && gz==0) || (gx==2 && gz==0) ||
+                                 (gx==-2 && gz==0) || (gx==0 && gz==2) ||
+                                 (gx==0 && gz==-2));
+                            if(city.kind==0 && std::abs(gx)<=1 &&
+                               std::abs(gz)<=1 && !skyline_lot) continue;
 
                             // Compact 62-74 m urban blocks contain a small
                             // varied group of detached homes, not one monolith.
-                            for(int home=0;home<home_count;++home) {
+                            // Dedicated skyline lots replace houses in the
+                            // five landmark footprints of each major city.
+                            for(int home=0;home<(skyline_lot?0:home_count);++home) {
                                 const float base_seed=std::sin((gx+31)*12.9898f+
                                     (gz-17)*78.233f+city.kind*19.19f+
                                     city.group*47.31f+city.section*13.71f+home*37.719f);
@@ -2160,6 +2170,97 @@ struct VulkanRenderer::Impl {
                                          yard_point(width*0.42f,ground+0.035f,-depth*0.5f-2.0f),
                                          yard_point(-width*0.42f,ground+0.035f,-depth*0.5f-2.0f),
                                          {0.19f,0.34f,0.17f});
+                            }
+
+                            // Five purpose-built skyline buildings anchor each
+                            // major city. Coral Bay (group 2) deliberately stays
+                            // low-rise and coastal.
+                            if(skyline_lot) {
+                                const int slot=(gx==0 && gz==0)?0:
+                                    ((gx==2 && gz==0)?1:
+                                     ((gx==-2 && gz==0)?2:
+                                      ((gx==0 && gz==2)?3:4)));
+                                const bool union_depository=city.group==3 && slot==0;
+                                const float bx=city.x+static_cast<float>(gx)*city.spacing;
+                                const float bz=city.z+static_cast<float>(gz)*city.spacing;
+                                const float ground=terrain_height(bx,bz)+0.45f;
+                                const float height=union_depository?118.0f:
+                                    (city.group==3?66.0f+slot*5.5f:
+                                     (city.group==0?48.0f+slot*6.0f:42.0f+slot*5.0f));
+                                const float width=union_depository?30.0f:
+                                    (city.group==3?23.0f:20.0f);
+                                const float depth=union_depository?28.0f:
+                                    (city.group==3?22.0f:20.0f);
+                                const std::array<float,3> tower_colour=
+                                    union_depository?std::array<float,3>{0.54f,0.55f,0.53f}:
+                                    (city.group==1?std::array<float,3>{0.48f,0.61f,0.66f}:
+                                     std::array<float,3>{0.48f,0.57f,0.62f});
+                                const auto add_tower_section=[&](float center_y,
+                                    float section_height,float section_width,
+                                    float section_depth,
+                                    const std::array<float,3>& colour) {
+                                    const InstanceData section=make_instance(
+                                        bx,center_y,bz,section_width,section_height,
+                                        section_depth,colour,0.0f);
+                                    building_instances.push_back(section);
+                                    far_instances.push_back(section);
+                                };
+                                add_tower_section(ground+height*0.5f,height,width,depth,
+                                                  tower_colour);
+
+                                // Art-deco setbacks and a crown distinguish the
+                                // Union Depository from the other glass towers.
+                                if(union_depository) {
+                                    add_tower_section(ground+height+5.0f,10.0f,
+                                                      width*0.78f,depth*0.78f,
+                                                      {0.61f,0.60f,0.55f});
+                                    add_tower_section(ground+height+10.5f,1.0f,
+                                                      width*0.48f,depth*0.48f,
+                                                      {0.72f,0.68f,0.56f});
+                                    add_tower_section(ground+height+15.0f,8.0f,
+                                                      5.0f,5.0f,
+                                                      {0.66f,0.64f,0.58f});
+                                } else {
+                                    add_tower_section(ground+height+1.4f,2.8f,
+                                                      width*0.72f,depth*0.72f,
+                                                      {0.66f,0.70f,0.70f});
+                                }
+
+                                // Repeated pale-blue window bands on all four
+                                // elevations give the towers readable floor lines.
+                                const std::array<float,3> glass=
+                                    union_depository?std::array<float,3>{0.28f,0.43f,0.48f}:
+                                    std::array<float,3>{0.30f,0.52f,0.59f};
+                                const int floors=std::max(8,static_cast<int>(height/4.0f));
+                                for(int floor=1;floor<floors;++floor) {
+                                    const float y=ground+height*floor/floors;
+                                    const float band=0.72f;
+                                    add_quad({bx-width*0.5f+0.8f,y,bz-depth*0.5f-0.035f},
+                                             {bx+width*0.5f-0.8f,y,bz-depth*0.5f-0.035f},
+                                             {bx+width*0.5f-0.8f,y+band,bz-depth*0.5f-0.035f},
+                                             {bx-width*0.5f+0.8f,y+band,bz-depth*0.5f-0.035f},glass);
+                                    add_quad({bx+width*0.5f+0.035f,y,bz-depth*0.5f+0.8f},
+                                             {bx+width*0.5f+0.035f,y,bz+depth*0.5f-0.8f},
+                                             {bx+width*0.5f+0.035f,y+band,bz+depth*0.5f-0.8f},
+                                             {bx+width*0.5f+0.035f,y+band,bz-depth*0.5f+0.8f},glass);
+                                    add_quad({bx+width*0.5f-0.8f,y,bz+depth*0.5f+0.035f},
+                                             {bx-width*0.5f+0.8f,y,bz+depth*0.5f+0.035f},
+                                             {bx-width*0.5f+0.8f,y+band,bz+depth*0.5f+0.035f},
+                                             {bx+width*0.5f-0.8f,y+band,bz+depth*0.5f+0.035f},glass);
+                                    add_quad({bx-width*0.5f-0.035f,y,bz+depth*0.5f-0.8f},
+                                             {bx-width*0.5f-0.035f,y,bz-depth*0.5f+0.8f},
+                                             {bx-width*0.5f-0.035f,y+band,bz-depth*0.5f+0.8f},
+                                             {bx-width*0.5f-0.035f,y+band,bz+depth*0.5f-0.8f},glass);
+                                }
+                                if(union_depository) {
+                                    // A bright crown cap makes the landmark
+                                    // silhouette easy to pick out over downtown.
+                                    add_quad({bx-width*0.25f,ground+height+15.2f,bz-depth*0.25f},
+                                             {bx+width*0.25f,ground+height+15.2f,bz-depth*0.25f},
+                                             {bx+width*0.25f,ground+height+15.2f,bz+depth*0.25f},
+                                             {bx-width*0.25f,ground+height+15.2f,bz+depth*0.25f},
+                                             {0.76f,0.69f,0.48f});
+                                }
                             }
 
                             // Sparse neighbourhood shops / low-rise apartments
