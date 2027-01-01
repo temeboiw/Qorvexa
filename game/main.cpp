@@ -14,8 +14,8 @@ int main()
     constexpr auto target_frame_time = std::chrono::duration<double>(1.0 / 60.0);
 
     Qorvexa::EngineConfig engine_config;
-    engine_config.application_name = "Qorvexa Vulkan Graphics Test";
-    engine_config.version = "0.5.0";
+    engine_config.application_name = "Qorvexa PBR Rendering Test";
+    engine_config.version = "0.6.0";
 
     Qorvexa::Engine engine;
     if (!engine.Initialize(engine_config)) {
@@ -23,7 +23,7 @@ int main()
     }
 
     Qorvexa::WindowConfig window_config;
-    window_config.title = "Qorvexa Engine v0.5.0 - Vulkan";
+    window_config.title = "Qorvexa Engine v0.6.0 - Vulkan";
     window_config.width = 1280;
     window_config.height = 720;
 
