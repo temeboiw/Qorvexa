@@ -1239,7 +1239,7 @@ struct VulkanRenderer::Impl {
                                      const std::array<float,3>& d,
                                      const std::array<float,3>& e,
                                      const std::array<float,3>& color,
-                                     float phase_group=0.0f) {
+                                     float phase_group) {
             const auto make_vertex=[&](const std::array<float,3>& position) {
                 Vertex vertex{};
                 for(int axis=0;axis<3;++axis) {
@@ -1798,7 +1798,7 @@ struct VulkanRenderer::Impl {
                                           {arm_x+0.42f,pole_top-0.05f,arm_z-0.22f},
                                           {arm_x+0.42f,pole_top+0.10f,arm_z+0.22f},
                                           {arm_x-0.42f,pole_top+0.10f,arm_z+0.22f},
-                                          {0.95f,0.83f,0.58f});
+                                          {0.95f,0.83f,0.58f},0.0f);
                     }
                 }
                 // Circular asphalt caps close open road ends cleanly.
