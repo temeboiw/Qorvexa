@@ -464,3 +464,28 @@ These are rendering-distance and visual-density changes; actual frame rate depen
 - Preserved the reduced local volumetric cloud density and bounded cloud raymarch.
 
 The city architecture is a procedural blockout, not finished GTA-quality assets: no detailed windows, interiors, roads/traffic systems, pedestrians or missions are claimed by this milestone. Terrain sectors retain distance LOD and frustum culling; city buildings are currently submitted as a combined world mesh and need spatial chunk culling as the next optimization.
+
+
+## Graphics V21 — Chunked, instanced Leonida rendering
+
+- City buildings are stored as per-instance transforms and tints and rendered
+  from one shared unit-cube mesh using Vulkan instanced draws.
+- The three city regions are divided into 4x4-lot spatial chunks with
+  conservative bounding spheres. Chunks outside the camera frustum or the
+  12 km view distance are not submitted.
+- Vulkan occlusion queries test an invisible chunk proxy against the current
+  depth buffer. Results are consumed after the frame fence and can suppress
+  fully hidden chunks; proxies are queried again so chunks reappear when
+  revealed. This is coarse chunk-level occlusion, not per-object software HZB.
+- A distance LOD policy draws all buildings nearby and only taller skyline
+  buildings beyond 2.6 km, reducing distant instance counts.
+- The renderer estimates world vertex/index/instance allocation against a
+  conservative fraction of the device-local heap and rejects oversized world
+  allocations before creating the GPU buffers.
+- Existing terrain sector frustum culling and four terrain mesh LODs remain.
+
+The current city materials are still vertex-colour based. There is no texture
+sampling/descriptor system in this renderer yet, so asynchronous image decode,
+GPU texture upload, mip residency and eviction are not claimed as complete.
+Those require a texture resource pipeline and actual texture assets; this
+milestone establishes the chunk/instance/memory foundations first.
