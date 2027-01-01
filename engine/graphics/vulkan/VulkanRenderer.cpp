@@ -1151,7 +1151,7 @@ struct VulkanRenderer::Impl {
         // segmented bark, a crown, curved rachises and dozens of tapered leaflets.
         auto add_palm = [&](float root_x,float root_z,float scale,float phase) {
             const std::size_t palm_vertex_start = vertices.size();
-            constexpr int trunk_sides=10;
+            constexpr int trunk_sides=14;
             constexpr int trunk_steps=12;
             const float trunk_height=5.1f*scale;
             const float lean_x=0.42f*scale*std::sin(phase);
@@ -1188,17 +1188,17 @@ struct VulkanRenderer::Impl {
             // All vertices of each foliage triangle share a flutter phase,
             // keeping individual leaflets coherent instead of shearing them apart.
             const std::size_t foliage_vertex_start = vertices.size();
-            constexpr int fronds=11;
+            constexpr int fronds=13;
             for(int frond=0;frond<fronds;++frond) {
                 const float angle=phase+6.28318530718f*frond/fronds;
                 const float dx=std::cos(angle), dz=std::sin(angle);
-                const float length=(3.0f+0.45f*std::sin(frond*4.1f+phase))*scale;
+                const float length=(2.65f+0.30f*std::sin(frond*4.1f+phase))*scale;
                 const float side_x=-dz, side_z=dx;
                 std::array<float,3> previous{crown_x,crown_y,crown_z};
                 for(int section=1;section<=12;++section) {
                     const float t=static_cast<float>(section)/12.0f;
                     const float sweep=length*t;
-                    const float arch=1.05f*scale*std::sin(t*3.14159265f)-1.48f*scale*t*t;
+                    const float arch=0.76f*scale*std::sin(t*3.14159265f)-0.43f*scale*t*t;
                     const std::array<float,3> current{
                         crown_x+dx*sweep,crown_y+arch,crown_z+dz*sweep};
                     const float rachis_width=0.045f*scale*(1.0f-0.45f*t);
@@ -1214,20 +1214,20 @@ struct VulkanRenderer::Impl {
                     const float t=0.12f+0.065f*leaf;
                     const float sweep=length*t;
                     const float arch=1.05f*scale*std::sin(t*3.14159265f)-1.48f*scale*t*t;
-                    const float blade_length=(0.78f*std::sin(t*3.14159265f)+0.12f)*scale;
+                    const float blade_length=(0.57f*std::sin(t*3.14159265f)+0.075f)*scale;
                     const std::array<float,3> root{
                         crown_x+dx*sweep,crown_y+arch,crown_z+dz*sweep};
-                    const float droop=(0.16f+0.34f*t)*scale;
+                    const float droop=(0.045f+0.13f*t)*scale;
                     for(int side_sign : {-1,1}) {
                         const float side=static_cast<float>(side_sign);
                         const std::array<float,3> tip{
-                            root[0]+side_x*blade_length*side+dx*0.20f*scale,
-                            root[1]-droop,
-                            root[2]+side_z*blade_length*side+dz*0.20f*scale};
+                            root[0]+side_x*blade_length*side+dx*0.12f*scale,
+                            root[1]-droop-0.035f*scale*std::sin(t*3.14159265f),
+                            root[2]+side_z*blade_length*side+dz*0.12f*scale};
                         const std::array<float,3> edge{
-                            root[0]+side_x*blade_length*side*0.52f+dx*0.10f*scale,
+                            root[0]+side_x*blade_length*side*0.52f+dx*0.06f*scale,
                             root[1]+0.035f*scale,
-                            root[2]+side_z*blade_length*side*0.52f+dz*0.10f*scale};
+                            root[2]+side_z*blade_length*side*0.52f+dz*0.06f*scale};
                         const std::array<float,3> green_a{0.10f,0.34f,0.12f};
                         const std::array<float,3> green_b{0.19f,0.52f,0.16f};
                         const std::array<float,3> green_c{0.07f,0.25f,0.09f};
