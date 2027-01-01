@@ -150,17 +150,26 @@ vec3 renderVolumetricClouds(
     float innerFar = innerDiscriminant >= 0.0
         ? -originProjection + sqrt(innerDiscriminant)
         : -1.0;
-    bool cameraInsideCloudShell = length(rayOrigin) < innerRadius;
-    float marchStart = cameraInsideCloudShell
-        ? max(0.0, outerNear)
-        : (innerFar > 0.0 ? innerFar : max(0.0, outerNear));
+    float cameraRadius = length(rayOrigin);
+    bool cameraInsideCloudShell = cameraRadius < innerRadius;
+    float marchStart = max(0.0, outerNear);
     float marchEnd = outerFar;
-    if (cameraInsideCloudShell && direction.y > 0.0) {
+
+    if (cameraInsideCloudShell) {
+        // From below the cloud base, upward rays enter at the camera and
+        // travel to the outer shell. Downward rays hit the planet first.
+        if (direction.y <= 0.0) return backgroundSky;
         marchStart = 0.0;
-    }
-    // Downward rays intersect the ground before the cloud shell can be seen.
-    if (direction.y <= 0.0 && cameraInsideCloudShell) {
-        return backgroundSky;
+    } else if (innerDiscriminant >= 0.0) {
+        // From orbit, integrate the NEAR cloud shell, not the far-side exit.
+        // If the camera is inside the cloud layer, begin at the camera.
+        if (innerNear > 0.0) {
+            marchStart = max(0.0, outerNear);
+            marchEnd = innerNear;
+        } else if (innerFar > 0.0) {
+            marchStart = 0.0;
+            marchEnd = innerFar;
+        }
     }
 
     if (marchEnd <= marchStart || marchEnd <= 0.0) {
@@ -385,11 +394,11 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     float broadTerrain = noise3(normal * 19.0);
     float fineTerrain = noise3(normal * 83.0);
     float elevation = broadTerrain * 0.72 + fineTerrain * 0.28;
-    vec3 ocean = mix(vec3(0.008,0.035,0.095), vec3(0.018,0.12,0.22),
+    vec3 ocean = mix(vec3(0.004,0.022,0.075), vec3(0.012,0.075,0.16),
                      smoothstep(0.15,0.82,elevation));
-    vec3 lowland = mix(vec3(0.12,0.24,0.095), vec3(0.34,0.39,0.18),
+    vec3 lowland = mix(vec3(0.075,0.19,0.065), vec3(0.25,0.34,0.12),
                        smoothstep(0.25,0.72,elevation));
-    vec3 highland = mix(vec3(0.30,0.28,0.22), vec3(0.72,0.74,0.70),
+    vec3 highland = mix(vec3(0.22,0.20,0.15), vec3(0.56,0.58,0.53),
                         smoothstep(0.72,0.91,elevation));
     vec3 landColour = mix(lowland, highland, smoothstep(0.62,0.88,elevation));
     float coast = smoothstep(0.02,0.20,land) * (1.0-smoothstep(0.20,0.55,land));
@@ -401,7 +410,7 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     vec3 cloudPoint = normal * 28.0 + vec3(time * 0.0015, 0.0, -time * 0.0009);
     float cloudNoise = noise3(cloudPoint) * 0.68 +
                        noise3(cloudPoint * 2.4 + 8.3) * 0.32;
-    float clouds = smoothstep(0.61,0.76,cloudNoise) * 0.58;
+    float clouds = smoothstep(0.55,0.73,cloudNoise) * 0.30;
     float sunlight = max(dot(normal, SUN_DIRECTION),0.0);
     vec3 diffuse = surface * (0.075 + 1.18 * sunlight);
     vec3 litClouds = mix(vec3(0.12,0.15,0.20), vec3(0.92,0.95,1.0),
