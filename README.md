@@ -558,3 +558,15 @@ GPU texture residency or visible textured materials.
 - Building footprints are narrower, with subtle per-lot offsets and small orientation
   variations to break the perfect rows.
 - Far-distance city LOD now retains mid-rise buildings at the reduced height scale.
+
+
+## Miami-inspired procedural residential architecture
+
+- Replaced the oversized single-building-per-block layout with four detached homes per urban block, using small 1-2 storey footprints and occasional modest walk-up apartments.
+- Typical houses are approximately 9-14 m wide, 10-16 m deep and 3.5-8 m tall. A small number of central walk-ups reach roughly 10-14 m.
+- Generated all house details directly from procedural geometry: Mediterranean hip roofs, gable roofs, flat parapet roofs, terracotta and muted grey roof surfaces, stucco colour variation, front doors, glazed windows, trim, porches, columns, steps and short driveways.
+- Roof styles and facade colours vary per house, while the shared regional palette keeps the neighbourhood visually coherent.
+- Residential geometry is included in the existing spatially bucketed world mesh, so the existing camera-frustum chunk culling remains active. House bodies use the shared instanced cube mesh.
+- Architecture references include Coral Gables Mediterranean Revival homes, Little Havana Spanish-style ranch houses and Miami's historic bungalow/vernacular forms. The design is an original procedural interpretation, not a copied building or imported 3D asset.
+
+The generated houses are a low-poly architectural foundation. Accurate parcel footprints, building permits, full street-address matching, interior layouts, detailed barrel-tile geometry and city-wide Google Maps reconstruction are not claimed.
