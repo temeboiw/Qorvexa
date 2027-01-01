@@ -504,3 +504,17 @@ GPU texture residency or visible textured materials.
 - To compare the query path against the mobile default, launch with
   `QORVEXA_OCCLUSION=1`. This is an A/B switch, not a guarantee that queries
   are faster on every GPU.
+
+
+## Mobile optimization pass — early cloud rejection and cheaper culling
+
+- Sky pixels looking below the horizon are rejected from the local cloud renderer
+  before curved-shell intersections and raymarch setup when the camera is below
+  the cloud base. This avoids cloud work for downward-facing sky fragments.
+- Terrain LOD, city distance culling and city skyline LOD compare squared
+  distances, avoiding per-chunk square roots while preserving their distance
+  thresholds.
+- Cloud quality, terrain LOD thresholds, city visibility distance and output
+  resolution are unchanged.
+- Performance must be measured on the target device; these changes reduce
+  avoidable shader and CPU work but do not guarantee a particular frame rate.
