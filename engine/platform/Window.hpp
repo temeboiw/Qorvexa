@@ -27,6 +27,8 @@ public:
     [[nodiscard]] bool IsOpen() const noexcept;
     [[nodiscard]] std::uint32_t GetWidth() const noexcept;
     [[nodiscard]] std::uint32_t GetHeight() const noexcept;
+    [[nodiscard]] void* GetNativeDisplay() const noexcept;
+    [[nodiscard]] std::uintptr_t GetNativeHandle() const noexcept;
 
 private:
     bool open_ = false;
