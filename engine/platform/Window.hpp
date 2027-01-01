@@ -29,6 +29,10 @@ public:
     [[nodiscard]] float ConsumeMouseDeltaY() noexcept;
     [[nodiscard]] float GetTouchMoveX() const noexcept;
     [[nodiscard]] float GetTouchMoveY() const noexcept;
+    [[nodiscard]] bool IsTouchRiseDown() const noexcept;
+    [[nodiscard]] bool IsTouchDescendDown() const noexcept;
+    [[nodiscard]] bool IsTouchBoostDown() const noexcept;
+    [[nodiscard]] bool IsTouchFlightPressed() const noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept;
     [[nodiscard]] std::uint32_t GetWidth() const noexcept;
