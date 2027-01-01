@@ -262,6 +262,18 @@ struct VulkanRenderer::Impl {
         std::uint32_t index_count = 0;
     };
 
+    // Two directional lane-centre segments per road section. Kept in world
+    // coordinates for future vehicle and pedestrian navigation systems.
+    struct RoadLaneSegment {
+        std::array<float,3> start{};
+        std::array<float,3> end{};
+        std::array<float,3> tangent{};
+        float width = 3.25f;
+        float speed_limit_mps = 13.9f;
+        std::uint32_t road_id = 0;
+        std::uint8_t direction = 0;
+    };
+
     struct WindNode {
         std::array<float, 3> position{};
         std::array<float, 3> velocity{};
@@ -338,6 +350,7 @@ struct VulkanRenderer::Impl {
     VkQueryPool city_occlusion_queries = VK_NULL_HANDLE;
     TextureStreamer texture_streamer{32u*1024u*1024u};
     std::vector<CityChunkDraw> city_chunks;
+    std::vector<RoadLaneSegment> road_lane_segments;
     std::vector<VkBool32> city_occlusion_visible;
     std::vector<VkBool32> city_query_pending;
     bool occlusion_has_frame = false;
@@ -1601,43 +1614,116 @@ struct VulkanRenderer::Impl {
             const int half=city.blocks/2;
             const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
             const std::array<float,3> asphalt{0.075f,0.082f,0.088f};
-            // Curved avenues are sampled from cubic Bezier splines and split
-            // into short pieces so normal frustum culling still works.
+            // Roads are built from continuous sampled centre-lines. Each
+            // segment overlaps its neighbours, and rounded end caps prevent
+            // the visible gaps that appeared at sharp joins and endpoints.
+            struct RoadPath {
+                std::vector<std::array<float,2>> points;
+                float width = 12.0f;
+                std::uint32_t id = 0;
+            };
+            std::vector<RoadPath> road_paths;
+            std::uint32_t next_road_id=static_cast<std::uint32_t>(city.kind*100);
             const auto add_curved_road = [&](const std::array<float,2>& p0,
                                              const std::array<float,2>& p1,
                                              const std::array<float,2>& p2,
                                              const std::array<float,2>& p3,
                                              float road_width) {
-                constexpr int samples=96;
-                constexpr float max_piece=55.0f;
-                std::array<float,2> previous=p0, piece_start=p0;
-                float piece_length=0.0f;
-                for(int sample=1;sample<=samples;++sample) {
+                constexpr int samples=160;
+                RoadPath path{};
+                path.width=road_width;
+                path.id=next_road_id++;
+                path.points.reserve(samples+1);
+                for(int sample=0;sample<=samples;++sample) {
                     const float t=static_cast<float>(sample)/samples;
                     const float u=1.0f-t;
-                    const std::array<float,2> current{
+                    path.points.push_back({
                         u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],
-                        u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]};
-                    const float dx=current[0]-previous[0], dz=current[1]-previous[1];
-                    piece_length+=std::sqrt(dx*dx+dz*dz);
-                    if(piece_length>=max_piece || sample==samples) {
-                        const float sx=current[0]-piece_start[0];
-                        const float sz=current[1]-piece_start[1];
-                        const float inv=1.0f/std::max(std::sqrt(sx*sx+sz*sz),0.001f);
-                        const float nx=-sz*inv, nz=sx*inv;
-                        const float y0=terrain_height(piece_start[0],piece_start[1])+0.75f;
-                        const float y1=terrain_height(current[0],current[1])+0.75f;
-                        const float half_width=road_width*0.5f;
-                        add_quad({piece_start[0]+nx*half_width,y0,piece_start[1]+nz*half_width},
-                                 {current[0]+nx*half_width,y1,current[1]+nz*half_width},
-                                 {current[0]-nx*half_width,y1,current[1]-nz*half_width},
-                                 {piece_start[0]-nx*half_width,y0,piece_start[1]-nz*half_width},
-                                 asphalt);
-                        piece_start=current;
-                        piece_length=0.0f;
-                    }
-                    previous=current;
+                        u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]});
                 }
+                const float half_width=road_width*0.5f;
+                const auto point_y=[&](const std::array<float,2>& p) {
+                    return terrain_height(p[0],p[1])+0.82f;
+                };
+                for(std::size_t i=0;i+1<path.points.size();++i) {
+                    const auto& a=path.points[i];
+                    const auto& b=path.points[i+1];
+                    const float dx=b[0]-a[0], dz=b[1]-a[1];
+                    const float length=std::max(std::sqrt(dx*dx+dz*dz),0.001f);
+                    const float tx=dx/length, tz=dz/length;
+                    const float nx=-tz, nz=tx;
+                    const float y0=point_y(a), y1=point_y(b);
+                    const float overlap=0.16f;
+                    add_quad({a[0]+nx*half_width-tx*overlap,y0,a[1]+nz*half_width-tz*overlap},
+                             {b[0]+nx*half_width+tx*overlap,y1,b[1]+nz*half_width+tz*overlap},
+                             {b[0]-nx*half_width+tx*overlap,y1,b[1]-nz*half_width+tz*overlap},
+                             {a[0]-nx*half_width-tx*overlap,y0,a[1]-nz*half_width-tz*overlap},
+                             asphalt);
+
+                    // Explicit directional lane-centre paths. The two
+                    // directions are separated by a centre divider.
+                    for(int direction=0;direction<2;++direction) {
+                        const float sign=direction==0?1.0f:-1.0f;
+                        const float lane_offset=sign*road_width*0.25f;
+                        RoadLaneSegment lane{};
+                        lane.start={a[0]+nx*lane_offset,y0+0.035f,a[1]+nz*lane_offset};
+                        lane.end={b[0]+nx*lane_offset,y1+0.035f,b[1]+nz*lane_offset};
+                        lane.tangent={tx*sign,0.0f,tz*sign};
+                        lane.width=std::min(3.5f,road_width*0.25f);
+                        lane.speed_limit_mps=city.kind==0?13.9f:16.7f;
+                        lane.road_id=path.id;
+                        lane.direction=static_cast<std::uint8_t>(direction);
+                        road_lane_segments.push_back(lane);
+                    }
+
+                    // Continuous white edge lines and broken yellow centre
+                    // markings make the road's usable carriageway legible.
+                    const float edge_offset=half_width-0.62f;
+                    const float mark_width=0.13f;
+                    for(float side : {-1.0f,1.0f}) {
+                        const float ox=nx*side*edge_offset;
+                        const float oz=nz*side*edge_offset;
+                        const float mx=-tz*mark_width*0.5f;
+                        const float mz=tx*mark_width*0.5f;
+                        add_quad({a[0]+ox+mx,y0+0.045f,a[1]+oz+mz},
+                                 {b[0]+ox+mx,y1+0.045f,b[1]+oz+mz},
+                                 {b[0]+ox-mx,y1+0.045f,b[1]+oz-mz},
+                                 {a[0]+ox-mx,y0+0.045f,a[1]+oz-mz},
+                                 {0.82f,0.82f,0.73f});
+                    }
+                    if((i%8)<4) {
+                        const float mx=nx*mark_width*0.5f;
+                        const float mz=nz*mark_width*0.5f;
+                        add_quad({a[0]+mx,y0+0.05f,a[1]+mz},
+                                 {b[0]+mx,y1+0.05f,b[1]+mz},
+                                 {b[0]-mx,y1+0.05f,b[1]-mz},
+                                 {a[0]-mx,y0+0.05f,a[1]-mz},
+                                 {0.92f,0.72f,0.20f});
+                    }
+                }
+                // Circular asphalt caps close open road ends cleanly.
+                const auto add_cap=[&](const std::array<float,2>& center) {
+                    const float y=point_y(center)+0.012f;
+                    const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
+                    vertices.push_back({{center[0],y,center[1]},
+                                        {asphalt[0],asphalt[1],asphalt[2]}});
+                    constexpr int cap_steps=20;
+                    for(int k=0;k<=cap_steps;++k) {
+                        const float angle=2.0f*pi*k/cap_steps;
+                        vertices.push_back({{center[0]+std::cos(angle)*half_width,
+                                             y,
+                                             center[1]+std::sin(angle)*half_width},
+                                            {asphalt[0],asphalt[1],asphalt[2]}});
+                    }
+                    for(int k=0;k<cap_steps;++k) {
+                        indices.insert(indices.end(),{base,base+1u+
+                            static_cast<std::uint32_t>(k),base+2u+
+                            static_cast<std::uint32_t>(k)});
+                    }
+                };
+                add_cap(path.points.front());
+                add_cap(path.points.back());
+                road_paths.push_back(std::move(path));
             };
             const float span=cityHalf*0.92f;
             add_curved_road({city.x-span,city.z-span*0.25f},
@@ -1652,6 +1738,59 @@ struct VulkanRenderer::Impl {
                             {city.x-span*0.88f,city.z+span*0.95f},
                             {city.x+span*0.78f,city.z+span*0.92f},
                             {city.x+span,city.z+span*0.42f},11.0f);
+
+            // Detect geometric crossings between separate road splines and
+            // fill each junction with a rounded asphalt apron. This avoids
+            // pinholes where independently generated ribbons overlap.
+            std::vector<std::array<float,2>> junctions;
+            for(std::size_t ra=0;ra<road_paths.size();++ra) {
+                for(std::size_t rb=ra+1;rb<road_paths.size();++rb) {
+                    const auto& pa=road_paths[ra];
+                    const auto& pb=road_paths[rb];
+                    for(std::size_t ia=0;ia+1<pa.points.size();++ia) {
+                        const auto& a=pa.points[ia];
+                        const auto& b=pa.points[ia+1];
+                        const float rx=b[0]-a[0], rz=b[1]-a[1];
+                        for(std::size_t ib=0;ib+1<pb.points.size();++ib) {
+                            const auto& c=pb.points[ib];
+                            const auto& d=pb.points[ib+1];
+                            const float sx=d[0]-c[0], sz=d[1]-c[1];
+                            const float denominator=rx*sz-rz*sx;
+                            if(std::abs(denominator)<0.0001f) continue;
+                            const float qx=c[0]-a[0], qz=c[1]-a[1];
+                            const float t=(qx*sz-qz*sx)/denominator;
+                            const float u=(qx*rz-qz*rx)/denominator;
+                            if(t<0.0f||t>1.0f||u<0.0f||u>1.0f) continue;
+                            const std::array<float,2> hit{a[0]+t*rx,a[1]+t*rz};
+                            const bool duplicate=std::any_of(junctions.begin(),junctions.end(),
+                                [&](const auto& p) {
+                                    const float dx=p[0]-hit[0],dz=p[1]-hit[1];
+                                    return dx*dx+dz*dz<16.0f;
+                                });
+                            if(!duplicate) junctions.push_back(hit);
+                        }
+                    }
+                }
+            }
+            for(const auto& junction:junctions) {
+                const float radius=0.72f*std::max_element(
+                    road_paths.begin(),road_paths.end(),
+                    [](const RoadPath& a,const RoadPath& b){return a.width<b.width;})->width;
+                const float y=terrain_height(junction[0],junction[1])+0.90f;
+                const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
+                vertices.push_back({{junction[0],y,junction[1]},
+                                    {asphalt[0],asphalt[1],asphalt[2]}});
+                constexpr int steps=32;
+                for(int k=0;k<=steps;++k) {
+                    const float angle=2.0f*pi*k/steps;
+                    vertices.push_back({{junction[0]+std::cos(angle)*radius,y,
+                                         junction[1]+std::sin(angle)*radius},
+                                        {asphalt[0],asphalt[1],asphalt[2]}});
+                }
+                for(int k=0;k<steps;++k)
+                    indices.insert(indices.end(),{base,base+1u+static_cast<std::uint32_t>(k),
+                                                   base+2u+static_cast<std::uint32_t>(k)});
+            }
             // Downtown's main approach bends out to the central river bridge,
             // linking the city centre to the neighbourhoods on the far bank.
             if(city.kind==0) {
