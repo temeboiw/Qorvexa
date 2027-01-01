@@ -476,6 +476,7 @@ bool Window::IsKeyDown(char key) const noexcept
         case 's': symbol = XK_s; break;
         case 'd': symbol = XK_d; break;
         case ' ': symbol = XK_space; break;
+        case 'x': symbol = XK_x; break;
         default: return false;
     }
     return symbol < linux_->keys.size() &&
