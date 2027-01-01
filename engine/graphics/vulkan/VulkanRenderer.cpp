@@ -39,26 +39,6 @@ struct Vertex {
     float wind[4]{0.0f, 0.0f, 0.0f, 0.0f};
 };
 
-constexpr std::array<Vertex, 8> CubeVertices{{
-    {{-1.0f, -1.0f, -1.0f}, {1.0f, 0.1f, 0.1f}},
-    {{ 1.0f, -1.0f, -1.0f}, {1.0f, 0.6f, 0.1f}},
-    {{ 1.0f,  1.0f, -1.0f}, {1.0f, 1.0f, 0.1f}},
-    {{-1.0f,  1.0f, -1.0f}, {0.1f, 1.0f, 0.2f}},
-    {{-1.0f, -1.0f,  1.0f}, {0.1f, 0.4f, 1.0f}},
-    {{ 1.0f, -1.0f,  1.0f}, {0.7f, 0.1f, 1.0f}},
-    {{ 1.0f,  1.0f,  1.0f}, {0.1f, 1.0f, 1.0f}},
-    {{-1.0f,  1.0f,  1.0f}, {1.0f, 0.2f, 0.8f}}
-}};
-
-constexpr std::array<std::uint32_t, 36> CubeIndices{{
-    0, 2, 1, 0, 3, 2,
-    4, 5, 6, 4, 6, 7,
-    0, 1, 5, 0, 5, 4,
-    2, 3, 7, 2, 7, 6,
-    0, 4, 7, 0, 7, 3,
-    1, 2, 6, 1, 6, 5
-}};
-
 struct Mat4 {
     float value[16]{};
 };
@@ -360,7 +340,6 @@ struct VulkanRenderer::Impl {
     VkSemaphore render_finished = VK_NULL_HANDLE;
     VkFence in_flight = VK_NULL_HANDLE;
 
-    float rotation = 0.0f;
     float field_of_view = 75.0f;
     std::array<float, 3> camera_position{0.0f, 14.0f, 10.0f};
     float camera_yaw = 0.0f;
@@ -1215,9 +1194,9 @@ struct VulkanRenderer::Impl {
             return false;
         }
 
-        std::vector<Vertex> vertices(CubeVertices.begin(), CubeVertices.end());
-        std::vector<std::uint32_t> indices(CubeIndices.begin(), CubeIndices.end());
-        world_first_index = static_cast<std::uint32_t>(indices.size());
+        std::vector<Vertex> vertices;
+        std::vector<std::uint32_t> indices;
+        world_first_index = 0;
 
         auto add_triangle = [&](const std::array<float,3>& a,
                                 const std::array<float,3>& b,
@@ -2300,9 +2279,7 @@ struct VulkanRenderer::Impl {
         }
 #endif
         // Palm deformation is evaluated coherently in the vertex shader.
-        // Avoid the old per-triangle spring network, which could pull duplicated
-        // leaflet vertices apart and create visible tearing.
-        rotation += dt * 0.9f;
+        // The original rotating rainbow-cube test object has been removed.
 
         camera_yaw += window.ConsumeMouseDeltaX() * camera_config.look_sensitivity;
         const float look_y = window.ConsumeMouseDeltaY() * camera_config.look_sensitivity;
@@ -2403,9 +2380,6 @@ struct VulkanRenderer::Impl {
             camera_position = {0.0f, 14.0f, 10.0f};
             vertical_velocity = 0.0f;
         }
-        const Mat4 model = Multiply(
-            Translation(0.0f, 2.6f, 0.0f),
-            Multiply(RotationY(rotation), RotationX(rotation * 0.63f)));
         const std::array<float, 3> direction{
             std::cos(camera_pitch) * std::sin(camera_yaw),
             std::sin(camera_pitch),
@@ -2414,7 +2388,7 @@ struct VulkanRenderer::Impl {
         const Mat4 projection = Perspective(
             static_cast<float>(extent.width) /
             static_cast<float>(std::max(extent.height, 1u)), field_of_view);
-        const Mat4 transform = Multiply(projection, Multiply(view, model));
+        const Mat4 transform = Multiply(projection, view);
 
         VkCommandBuffer command = command_buffers[image_index];
         vkResetCommandBuffer(command, 0);
@@ -2492,9 +2466,6 @@ struct VulkanRenderer::Impl {
             command, pipeline_layout,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0, sizeof(PushConstants), &world_push);
-        vkCmdDrawIndexed(command, static_cast<std::uint32_t>(CubeIndices.size()),
-                         1, 0, 0, 0);
-
         // City chunks use instanced unit-cube geometry. A previous-frame
         // occlusion result can suppress hidden chunks; an invisible bounding
         // proxy is queried every frame so newly exposed chunks return promptly.
