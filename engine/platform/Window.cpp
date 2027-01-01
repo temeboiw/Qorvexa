@@ -13,6 +13,8 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#include <X11/cursorfont.h>
+#include <array>
 #else
 #error "Qorvexa Window currently supports Windows and Linux desktop builds. Android native window support is planned."
 #endif
@@ -27,6 +29,11 @@ struct Window::LinuxData {
     GC graphics_context = nullptr;
     unsigned long background_pixel = 0;
     unsigned long accent_pixel = 0;
+    std::array<bool, 256> keys{};
+    float mouse_delta_x = 0.0f;
+    float mouse_delta_y = 0.0f;
+    bool mouse_captured = false;
+    Cursor invisible_cursor = 0;
 };
 #endif
 
@@ -193,7 +200,7 @@ bool Window::Create(const WindowConfig& config)
     XSelectInput(
         linux_->display,
         linux_->handle,
-        ExposureMask | StructureNotifyMask | KeyPressMask);
+        ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | PointerMotionMask);
 
     linux_->close_message = XInternAtom(
         linux_->display,
@@ -297,8 +304,26 @@ void Window::PollEvents()
                 std::max(0, event.xconfigure.height));
         } else if (event.type == KeyPress) {
             const KeySym key = XLookupKeysym(&event.xkey, 0);
+            if (key < linux_->keys.size()) {
+                linux_->keys[static_cast<std::size_t>(key)] = true;
+            }
             if (key == XK_q || key == XK_Q || key == XK_Escape) {
                 open_ = false;
+            }
+        } else if (event.type == KeyRelease) {
+            const KeySym key = XLookupKeysym(&event.xkey, 0);
+            if (key < linux_->keys.size()) {
+                linux_->keys[static_cast<std::size_t>(key)] = false;
+            }
+        } else if (event.type == MotionNotify && linux_->mouse_captured) {
+            const int center_x = static_cast<int>(width_ / 2);
+            const int center_y = static_cast<int>(height_ / 2);
+            linux_->mouse_delta_x += static_cast<float>(event.xmotion.x - center_x);
+            linux_->mouse_delta_y += static_cast<float>(event.xmotion.y - center_y);
+            if (event.xmotion.x != center_x || event.xmotion.y != center_y) {
+                XWarpPointer(linux_->display, None, linux_->handle, 0, 0, 0, 0,
+                             center_x, center_y);
+                XFlush(linux_->display);
             }
         }
     }
@@ -390,11 +415,111 @@ void Window::Present()
 #endif
 }
 
+void Window::SetMouseCapture(bool captured)
+{
+#ifdef __linux__
+    if (linux_ == nullptr || linux_->display == nullptr || linux_->handle == 0) {
+        return;
+    }
+    if (captured == linux_->mouse_captured) {
+        return;
+    }
+    if (captured) {
+        if (linux_->invisible_cursor == 0) {
+            const char empty_data[] = {0};
+            const char empty_mask[] = {0};
+            Pixmap bitmap = XCreateBitmapFromData(
+                linux_->display, linux_->handle, empty_data, 1, 1);
+            Pixmap mask = XCreateBitmapFromData(
+                linux_->display, linux_->handle, empty_mask, 1, 1);
+            XColor color{};
+            linux_->invisible_cursor = XCreatePixmapCursor(
+                linux_->display, bitmap, mask, &color, &color, 0, 0);
+            XFreePixmap(linux_->display, bitmap);
+            XFreePixmap(linux_->display, mask);
+        }
+        XDefineCursor(linux_->display, linux_->handle, linux_->invisible_cursor);
+        XGrabPointer(linux_->display, linux_->handle, True,
+                     PointerMotionMask, GrabModeAsync, GrabModeAsync,
+                     linux_->handle, linux_->invisible_cursor, CurrentTime);
+        XWarpPointer(linux_->display, None, linux_->handle, 0, 0, 0, 0,
+                     static_cast<int>(width_ / 2), static_cast<int>(height_ / 2));
+        linux_->mouse_delta_x = 0.0f;
+        linux_->mouse_delta_y = 0.0f;
+    } else {
+        XUngrabPointer(linux_->display, CurrentTime);
+        XUndefineCursor(linux_->display, linux_->handle);
+    }
+    linux_->mouse_captured = captured;
+    XFlush(linux_->display);
+#elif defined(_WIN32)
+    if (captured && window_handle_ != nullptr) {
+        SetCapture(static_cast<HWND>(window_handle_));
+        ShowCursor(FALSE);
+    } else {
+        ReleaseCapture();
+        ShowCursor(TRUE);
+    }
+#else
+    (void)captured;
+#endif
+}
+
+bool Window::IsKeyDown(char key) const noexcept
+{
+#ifdef __linux__
+    if (linux_ == nullptr) return false;
+    KeySym symbol = NoSymbol;
+    switch (key) {
+        case 'w': symbol = XK_w; break;
+        case 'a': symbol = XK_a; break;
+        case 's': symbol = XK_s; break;
+        case 'd': symbol = XK_d; break;
+        case ' ': symbol = XK_space; break;
+        default: return false;
+    }
+    return symbol < linux_->keys.size() &&
+           linux_->keys[static_cast<std::size_t>(symbol)];
+#elif defined(_WIN32)
+    int code = key == ' ' ? VK_SPACE : static_cast<int>(key);
+    return (GetAsyncKeyState(code) & 0x8000) != 0;
+#else
+    (void)key;
+    return false;
+#endif
+}
+
+float Window::ConsumeMouseDeltaX() noexcept
+{
+#ifdef __linux__
+    if (linux_ == nullptr) return 0.0f;
+    const float value = linux_->mouse_delta_x;
+    linux_->mouse_delta_x = 0.0f;
+    return value;
+#else
+    return 0.0f;
+#endif
+}
+
+float Window::ConsumeMouseDeltaY() noexcept
+{
+#ifdef __linux__
+    if (linux_ == nullptr) return 0.0f;
+    const float value = linux_->mouse_delta_y;
+    linux_->mouse_delta_y = 0.0f;
+    return value;
+#else
+    return 0.0f;
+#endif
+}
+
 void Window::Destroy()
 {
 #ifdef __linux__
     if (linux_ != nullptr) {
         if (linux_->display != nullptr) {
+            if (linux_->mouse_captured) XUngrabPointer(linux_->display, CurrentTime);
+            if (linux_->invisible_cursor != 0) XFreeCursor(linux_->display, linux_->invisible_cursor);
             if (linux_->graphics_context != nullptr) {
                 XFreeGC(linux_->display, linux_->graphics_context);
             }
