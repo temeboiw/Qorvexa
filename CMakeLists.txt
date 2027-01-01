@@ -36,6 +36,7 @@ elseif(UNIX AND NOT APPLE)
     add_custom_command(
         OUTPUT "${QORVEXA_SHADER_OUTPUT_DIR}/cube.vert.spv"
         COMMAND "${QORVEXA_GLSLC}"
+            -O
             "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/cube.vert"
             -o "${QORVEXA_SHADER_OUTPUT_DIR}/cube.vert.spv"
         DEPENDS assets/shaders/cube.vert
@@ -45,6 +46,7 @@ elseif(UNIX AND NOT APPLE)
     add_custom_command(
         OUTPUT "${QORVEXA_SHADER_OUTPUT_DIR}/cube.frag.spv"
         COMMAND "${QORVEXA_GLSLC}"
+            -O
             "${CMAKE_CURRENT_SOURCE_DIR}/assets/shaders/cube.frag"
             -o "${QORVEXA_SHADER_OUTPUT_DIR}/cube.frag.spv"
         DEPENDS assets/shaders/cube.frag
@@ -74,6 +76,8 @@ endif()
 
 if(MSVC)
     target_compile_options(Qorvexa PRIVATE /W4 /permissive-)
+    target_compile_options(Qorvexa PRIVATE $<$<CONFIG:Release>:/O2>)
 else()
     target_compile_options(Qorvexa PRIVATE -Wall -Wextra -Wpedantic)
+    target_compile_options(Qorvexa PRIVATE $<$<CONFIG:Release>:-O3>)
 endif()
