@@ -351,7 +351,7 @@ bash ./tools/teleport.sh 250m
 ```
 
 The command sends a live request to the running renderer through a local
-named pipe at `/tmp/qorvexa-teleport.fifo`. Altitude is measured above the
+named pipe at `.qorvexa-teleport.fifo`. Altitude is measured above the
 scene's sea-level reference; the camera eye offset is accounted for. The
 current horizontal position and view direction are preserved, and flight
 mode is enabled after teleporting. Supported units are `km`, `m`, or no
