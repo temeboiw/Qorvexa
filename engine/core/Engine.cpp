@@ -54,7 +54,15 @@ void Engine::Shutdown()
 
     Logger::Info("Engine shutting down.");
     Logger::Info("Frames processed: " + std::to_string(GetFrameCount()));
-    Logger::Info("Runtime: " + std::to_string(GetTotalTime()) + " seconds");
+
+    const double runtime = GetTotalTime();
+    Logger::Info("Runtime: " + std::to_string(runtime) + " seconds");
+
+    if (runtime > 0.0) {
+        const double average_fps =
+            static_cast<double>(GetFrameCount()) / runtime;
+        Logger::Info("Average FPS: " + std::to_string(average_fps));
+    }
 
     state_ = EngineState::Stopped;
 }
