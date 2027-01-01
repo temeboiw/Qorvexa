@@ -173,3 +173,23 @@ No jump, crouch, sprint, interaction, or other gameplay action buttons are
 included in this camera milestone. The current X11 core pointer input path
 handles one active pointer at a time; simultaneous two-finger touch is a
 separate input-system upgrade.
+
+
+## Graphics V4 — Tropical island and gravity
+
+The Vulkan scene now contains:
+- A broad tropical ocean surface.
+- A raised, irregular sandy shoreline and grassy island interior.
+- Five procedurally generated palm trees.
+- Curved tapered trunks with segmented bark coloration.
+- Eleven radial fronds per tree, each with a curved central rachis and
+  individually tapered paired leaflets.
+- Per-vertex color variation across bark, foliage, sand, grass, and water.
+- Camera gravity and ground-height collision while walking on the island.
+- Falling off the island into the sea triggers a respawn on the island.
+- The rainbow cube remains as a raised rotating graphics test object.
+
+Camera controls remain movement and look only. No jump, sprint, crouch, or
+gameplay action buttons have been added. The palm geometry is procedural and
+currently uses stylized vertex-color shading; normal-mapped bark, physically
+based materials, animated fronds, and wind simulation remain future work.
