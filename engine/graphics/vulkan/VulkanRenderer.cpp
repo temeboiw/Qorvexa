@@ -1437,7 +1437,7 @@ struct VulkanRenderer::Impl {
                 node.tree_phase = vertex.wind[1];
                 node.leaf_phase = vertex.wind[3];
                 node.foliage = vertex.wind[2];
-                node.anchored = vertex.wind[0] < 0.075f;
+                node.anchored = vertex.wind[0] < 0.12f;
                 node.inverse_mass = node.foliage > 0.5f ? 2.4f : 1.0f;
                 wind_nodes.push_back(node);
                 node_lookup.emplace(key, node_index);
