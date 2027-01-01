@@ -440,3 +440,15 @@ This is a procedural planetary-scale game world, not a full astronomical simulat
 - Added a day/night terminator, restrained procedural night-side settlement lights, directional ocean glint, and a thinner blue atmospheric limb.
 - Cloud tops now have stronger blue-grey shadow variation and sunlight-dependent brightness.
 - The global Earth remains a procedural game-world representation, not a satellite-textured or scientifically validated Earth model.
+
+
+## Graphics V19 — Longer view distance and reduced cloud cover
+
+- Increased the perspective camera far plane from 12 km to 120 km so the large Finnish terrain can remain visible much farther away.
+- Extended terrain LOD transition distances to 2.4 km, 7 km and 18 km, retaining the coarsest sector mesh beyond that.
+- Reduced local volumetric cloud density and raised the cloud formation threshold, creating substantially fewer and thinner cloud formations.
+- Reduced volumetric cloud raymarch sampling from 20–40 to 12–24 samples to lower fragment workload on mobile GPUs.
+- Reduced global orbital cloud coverage and opacity so the planetary surface is no longer dominated by clouds.
+- Reduced atmospheric fog density so distant terrain is not hidden as quickly.
+
+These are rendering-distance and visual-density changes; actual frame rate depends on the device, driver and scene.
