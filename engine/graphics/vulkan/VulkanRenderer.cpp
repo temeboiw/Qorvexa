@@ -75,10 +75,16 @@ bool SphereVisibleInClip(const Mat4& matrix,
     const float rz=radius*std::sqrt(matrix.value[2]*matrix.value[2]+
                                     matrix.value[6]*matrix.value[6]+
                                     matrix.value[10]*matrix.value[10]);
-    return cw+radius>0.0f &&
-           cx+rx>=-cw && cx-rx<=cw &&
-           cy+ry>=-cw && cy-ry<=cw &&
-           cz+rz>=0.0f && cz-rz<=cw;
+    // w also changes across the sphere, so the side planes need its extent
+    // too. Without it, chunks beside or just behind the camera vanish.
+    const float rw=radius*std::sqrt(matrix.value[3]*matrix.value[3]+
+                                    matrix.value[7]*matrix.value[7]+
+                                    matrix.value[11]*matrix.value[11]);
+    const float far_w=cw+rw;
+    return far_w>0.0f &&
+           cx+rx>=-far_w && cx-rx<=far_w &&
+           cy+ry>=-far_w && cy-ry<=far_w &&
+           cz+rz>=0.0f && cz-rz<=far_w;
 }
 
 Mat4 Multiply(const Mat4& a, const Mat4& b)
@@ -1665,6 +1671,8 @@ struct VulkanRenderer::Impl {
             }
         };
 
+        // Centre-line segments of the spawn district: x0, z0, x1, z1, width.
+        std::vector<std::array<float,5>> spawn_roads;
         for(const CityStyle& city:cities) {
             const int half=city.blocks/2;
             const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
@@ -1802,6 +1810,14 @@ struct VulkanRenderer::Impl {
                                 {city.x-95.0f,city.z+span*1.18f},
                                 {city.x+115.0f,bridge_z-360.0f},
                                 {city.x,bridge_z-145.0f},13.0f);
+            }
+
+            if(city.group==0 && city.section==0) {
+                for(const RoadPath& road:road_paths)
+                    for(std::size_t i=0;i+1<road.points.size();++i)
+                        spawn_roads.push_back({road.points[i][0],road.points[i][1],
+                                               road.points[i+1][0],road.points[i+1][1],
+                                               road.width});
             }
 
             // Build a coordinated junction from the two actual road splines.
@@ -1957,7 +1973,7 @@ struct VulkanRenderer::Impl {
                     };
                     const auto clear_mask=[&](const std::array<float,2>& m) {
                         unsigned mask=0;
-                        const bool paint=!inside_junction(m[0],m[1],3.2f);
+                        const bool paint=!inside_junction(m[0],m[1],4.4f);
                         const auto clear=[&](float off,float margin) {
                             return !on_crossing_road(path,m[0]+nx*off,m[1]+nz*off,tx,tz,margin);
                         };
@@ -1985,6 +2001,9 @@ struct VulkanRenderer::Impl {
                         const auto strip=[&](float from,float to,float lift,float extend,
                                              const std::array<float,3>& colour) {
                             const float ex=tx*extend,ez=tz*extend;
+                            // Corner order sets the lighting normal: the larger
+                            // offset must come first so the strip faces up.
+                            if(from<to) std::swap(from,to);
                             add_quad({p0[0]+nx*from-ex,h0+lift,p0[1]+nz*from-ez},
                                      {p1[0]+nx*from+ex,h1+lift,p1[1]+nz*from+ez},
                                      {p1[0]+nx*to+ex,h1+lift,p1[1]+nz*to+ez},
@@ -2086,10 +2105,27 @@ struct VulkanRenderer::Impl {
                     for(float side:{-1.0f,1.0f}) {
                         const float cx=jx+tx*side*(radius+2.4f);
                         const float cz=jz+tz*side*(radius+2.4f);
+                        // Skip arms that would paint over another street or
+                        // a neighbouring junction.
+                        RoadPath probe{};
+                        probe.id=std::numeric_limits<std::uint32_t>::max();
+                        bool blocked=false;
+                        for(float across:{-usable*0.5f,0.0f,usable*0.5f}) {
+                            const float px=cx+nx*across,pz=cz+nz*across;
+                            blocked=blocked||on_crossing_road(probe,px,pz,tx,tz,1.0f);
+                            for(std::size_t other=0;other<junctions.size();++other) {
+                                if(other==junction_index) continue;
+                                const float ex=px-junctions[other].position[0];
+                                const float ez=pz-junctions[other].position[1];
+                                const float r=junctions[other].radius;
+                                blocked=blocked||ex*ex+ez*ez<r*r;
+                            }
+                        }
+                        if(blocked) continue;
                         for(int stripe=0;stripe<6;++stripe) {
                             const float across=-usable*0.5f+
                                 (static_cast<float>(stripe)+0.5f)*usable/6.0f;
-                            const float along=0.36f;
+                            const float along=1.35f;
                             const float ax=cx+nx*(across-0.34f);
                             const float az=cz+nz*(across-0.34f);
                             const float bx=cx+nx*(across+0.34f);
@@ -2739,11 +2775,37 @@ struct VulkanRenderer::Impl {
             }
         };
 
-        add_palm(-8.0f,-5.5f,1.08f,0.2f);
-        add_palm(7.5f,-6.0f,1.00f,1.1f);
-        add_palm(-7.0f,6.0f,0.92f,2.0f);
-        add_palm(7.2f,5.8f,1.10f,2.8f);
-        add_palm(0.0f,-10.0f,0.88f,0.7f);
+        // Plant each spawn palm at the closest spot to its preferred position
+        // that is clear of every carriageway and sidewalk.
+        const auto plant_palm=[&](float x,float z,float scale,float phase) {
+            const auto clear=[&](float px,float pz) {
+                for(const auto& r:spawn_roads) {
+                    const float dx=r[2]-r[0],dz=r[3]-r[1];
+                    const float len2=std::max(dx*dx+dz*dz,0.0001f);
+                    const float t=std::clamp(((px-r[0])*dx+(pz-r[1])*dz)/len2,0.0f,1.0f);
+                    const float ex=px-r[0]-t*dx,ez=pz-r[1]-t*dz;
+                    const float reach=r[4]*0.5f+4.0f;
+                    if(ex*ex+ez*ez<reach*reach) return false;
+                }
+                return true;
+            };
+            for(float radius=0.0f;radius<=60.0f;radius+=1.0f) {
+                for(int k=0;k<32;++k) {
+                    const float angle=2.0f*pi*k/32.0f;
+                    const float px=x+std::cos(angle)*radius;
+                    const float pz=z+std::sin(angle)*radius;
+                    if(clear(px,pz)) {
+                        add_palm(px,pz,scale,phase);
+                        return;
+                    }
+                }
+            }
+        };
+        plant_palm(-8.0f,-5.5f,1.08f,0.2f);
+        plant_palm(7.5f,-6.0f,1.00f,1.1f);
+        plant_palm(-7.0f,6.0f,0.92f,2.0f);
+        plant_palm(7.2f,5.8f,1.10f,2.8f);
+        plant_palm(0.0f,-10.0f,0.88f,0.7f);
 
         // Four-city Leonida motorway network. Grand Leonida is the hub:
         // three radial expressways plus a coastal Port Aurora-Coral Bay link.
