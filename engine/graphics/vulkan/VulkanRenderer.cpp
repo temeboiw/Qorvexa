@@ -1089,10 +1089,21 @@ struct VulkanRenderer::Impl {
             std::sin(camera_yaw), 0.0f, -std::cos(camera_yaw)};
         const std::array<float, 3> right{
             std::cos(camera_yaw), 0.0f, std::sin(camera_yaw)};
-        if (window.IsKeyDown('w')) for (int i=0;i<3;++i) camera_position[i] += horizontal_forward[i]*move_speed;
-        if (window.IsKeyDown('s')) for (int i=0;i<3;++i) camera_position[i] -= horizontal_forward[i]*move_speed;
-        if (window.IsKeyDown('d')) for (int i=0;i<3;++i) camera_position[i] += right[i]*move_speed;
-        if (window.IsKeyDown('a')) for (int i=0;i<3;++i) camera_position[i] -= right[i]*move_speed;
+        float move_x = window.GetTouchMoveX();
+        float move_y = -window.GetTouchMoveY();
+        if (window.IsKeyDown('w')) move_y -= 1.0f;
+        if (window.IsKeyDown('s')) move_y += 1.0f;
+        if (window.IsKeyDown('d')) move_x += 1.0f;
+        if (window.IsKeyDown('a')) move_x -= 1.0f;
+        const float move_length = std::sqrt(move_x * move_x + move_y * move_y);
+        if (move_length > 1.0f) {
+            move_x /= move_length;
+            move_y /= move_length;
+        }
+        for (int i=0;i<3;++i) {
+            camera_position[i] += right[i] * move_x * move_speed;
+            camera_position[i] += horizontal_forward[i] * move_y * move_speed;
+        }
         if (window.IsKeyDown(' ')) camera_position[1] += move_speed;
         if (window.IsKeyDown('x')) camera_position[1] -= move_speed;
         const Mat4 model = Multiply(RotationY(rotation), RotationX(rotation * 0.63f));
