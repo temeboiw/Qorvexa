@@ -16,6 +16,9 @@
 #include <cstring>
 #include <fstream>
 #include <limits>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace Qorvexa {
@@ -215,6 +218,24 @@ bool HasDeviceExtension(VkPhysicalDevice device, const char* requested)
 }
 
 struct VulkanRenderer::Impl {
+    struct WindNode {
+        std::array<float, 3> position{};
+        std::array<float, 3> velocity{};
+        float height = 0.0f;
+        float tree_phase = 0.0f;
+        float leaf_phase = 0.0f;
+        float foliage = 0.0f;
+        float inverse_mass = 1.0f;
+        bool anchored = false;
+    };
+
+    struct WindSpring {
+        std::uint32_t a = 0;
+        std::uint32_t b = 0;
+        float rest_length = 0.0f;
+        float stiffness = 0.85f;
+    };
+
     struct QueueFamilies {
         std::uint32_t graphics = UINT32_MAX;
         std::uint32_t present = UINT32_MAX;
@@ -255,9 +276,11 @@ struct VulkanRenderer::Impl {
     VkBuffer vertex_buffer = VK_NULL_HANDLE;
     VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
     void* vertex_mapped = nullptr;
-    std::vector<Vertex> wind_vertices;
-    std::vector<std::array<float, 3>> wind_offsets;
-    std::vector<std::array<float, 3>> wind_velocities;
+    std::vector<Vertex> rest_vertices;
+    std::vector<WindNode> wind_nodes;
+    std::vector<WindSpring> wind_springs;
+    std::vector<std::uint32_t> vertex_wind_node;
+    std::vector<std::array<float, 3>> wind_previous_positions;
     VkBuffer index_buffer = VK_NULL_HANDLE;
     VkDeviceMemory index_memory = VK_NULL_HANDLE;
 
@@ -1385,12 +1408,121 @@ struct VulkanRenderer::Impl {
             vertices[i].material[2]=emissive;
         }
 
-        // Keep a CPU copy of the undeformed mesh and a persistently mapped
-        // coherent vertex buffer. Wind is simulated as damped spring-mass
-        // motion on the CPU, then uploaded before each frame is submitted.
-        wind_vertices = vertices;
-        wind_offsets.resize(vertices.size(), {0.0f, 0.0f, 0.0f});
-        wind_velocities.resize(vertices.size(), {0.0f, 0.0f, 0.0f});
+        // Weld duplicated triangle-list vertices into shared physical nodes.
+        // This lets forces and constraints propagate across triangle seams.
+        rest_vertices = vertices;
+        vertex_wind_node.assign(vertices.size(), UINT32_MAX);
+        std::unordered_map<std::string, std::uint32_t> node_lookup;
+        node_lookup.reserve(vertices.size());
+        for (std::size_t i = 0; i < vertices.size(); ++i) {
+            const Vertex& vertex = vertices[i];
+            if (vertex.wind[0] <= 0.001f) {
+                continue;
+            }
+
+            const auto qx = static_cast<long long>(std::llround(vertex.position[0] * 10000.0f));
+            const auto qy = static_cast<long long>(std::llround(vertex.position[1] * 10000.0f));
+            const auto qz = static_cast<long long>(std::llround(vertex.position[2] * 10000.0f));
+            const std::string key = std::to_string(qx) + ":" +
+                                    std::to_string(qy) + ":" +
+                                    std::to_string(qz);
+            auto found = node_lookup.find(key);
+            std::uint32_t node_index = 0;
+            if (found == node_lookup.end()) {
+                node_index = static_cast<std::uint32_t>(wind_nodes.size());
+                WindNode node{};
+                node.position = {vertex.position[0], vertex.position[1],
+                                 vertex.position[2]};
+                node.height = vertex.wind[0];
+                node.tree_phase = vertex.wind[1];
+                node.leaf_phase = vertex.wind[3];
+                node.foliage = vertex.wind[2];
+                node.anchored = vertex.wind[0] < 0.075f;
+                node.inverse_mass = node.foliage > 0.5f ? 2.4f : 1.0f;
+                wind_nodes.push_back(node);
+                node_lookup.emplace(key, node_index);
+            } else {
+                node_index = found->second;
+                WindNode& node = wind_nodes[node_index];
+                node.height = std::max(node.height, vertex.wind[0]);
+                node.foliage = std::max(node.foliage, vertex.wind[2]);
+                node.inverse_mass = node.foliage > 0.5f ? 2.4f : 1.0f;
+            }
+            vertex_wind_node[i] = node_index;
+        }
+
+        // Every palm triangle contributes structural edge constraints.
+        // Shared positions are welded above, so adjacent triangles become
+        // one connected spring network instead of isolated animated pieces.
+        std::unordered_set<std::uint64_t> spring_keys;
+        spring_keys.reserve(indices.size());
+        auto add_wind_spring = [&](std::uint32_t a, std::uint32_t b) {
+            if (a == UINT32_MAX || b == UINT32_MAX || a == b) {
+                return;
+            }
+            const std::uint32_t low = std::min(a, b);
+            const std::uint32_t high = std::max(a, b);
+            const std::uint64_t key =
+                (static_cast<std::uint64_t>(low) << 32u) | high;
+            if (!spring_keys.insert(key).second) {
+                return;
+            }
+            const auto& pa = wind_nodes[low].position;
+            const auto& pb = wind_nodes[high].position;
+            const float dx = pb[0] - pa[0];
+            const float dy = pb[1] - pa[1];
+            const float dz = pb[2] - pa[2];
+            const float length = std::sqrt(dx*dx + dy*dy + dz*dz);
+            if (length > 0.0001f) {
+                wind_springs.push_back({low, high, length, 0.88f});
+            }
+        };
+        for (std::size_t i = world_first_index;
+             i + 2 < static_cast<std::size_t>(world_first_index + world_index_count);
+             i += 3) {
+            const std::uint32_t a = vertex_wind_node[indices[i]];
+            const std::uint32_t b = vertex_wind_node[indices[i + 1]];
+            const std::uint32_t d = vertex_wind_node[indices[i + 2]];
+            add_wind_spring(a, b);
+            add_wind_spring(b, d);
+            add_wind_spring(d, a);
+        }
+
+        // Rachis roots sit just outside the trunk's top ring. Join nearby
+        // foliage roots to trunk nodes belonging to the same palm.
+        for (std::uint32_t i = 0; i < wind_nodes.size(); ++i) {
+            const WindNode& foliage_node = wind_nodes[i];
+            if (foliage_node.foliage < 0.5f ||
+                foliage_node.height < 0.92f) {
+                continue;
+            }
+            float nearest_distance = 0.24f;
+            std::uint32_t nearest = UINT32_MAX;
+            for (std::uint32_t j = 0; j < wind_nodes.size(); ++j) {
+                const WindNode& trunk_node = wind_nodes[j];
+                if (trunk_node.foliage > 0.5f ||
+                    std::abs(trunk_node.tree_phase - foliage_node.tree_phase) > 0.001f ||
+                    trunk_node.height < 0.90f) {
+                    continue;
+                }
+                const float dx = foliage_node.position[0] - trunk_node.position[0];
+                const float dy = foliage_node.position[1] - trunk_node.position[1];
+                const float dz = foliage_node.position[2] - trunk_node.position[2];
+                const float distance = std::sqrt(dx*dx + dy*dy + dz*dz);
+                if (distance < nearest_distance) {
+                    nearest_distance = distance;
+                    nearest = j;
+                }
+            }
+            if (nearest != UINT32_MAX) {
+                add_wind_spring(i, nearest);
+            }
+        }
+
+        wind_previous_positions.resize(wind_nodes.size());
+        Logger::Info("Palm wind mesh: " +
+            std::to_string(wind_nodes.size()) + " shared nodes, " +
+            std::to_string(wind_springs.size()) + " structural constraints.");
 
         if (!CreateBuffer(
                 vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
@@ -1411,7 +1543,7 @@ struct VulkanRenderer::Impl {
 
     void SimulateWind(float frame_delta)
     {
-        if (vertex_mapped == nullptr || wind_vertices.empty()) {
+        if (vertex_mapped == nullptr || wind_nodes.empty()) {
             return;
         }
 
@@ -1432,87 +1564,142 @@ struct VulkanRenderer::Impl {
                 elapsed_time - frame_time +
                 (static_cast<float>(substep) + 1.0f) * step;
 
-            for (std::size_t i = 0; i < wind_vertices.size(); ++i) {
-                const Vertex& rest = wind_vertices[i];
-                const float height = rest.wind[0];
-                if (height <= 0.001f) {
+            for (std::size_t i = 0; i < wind_nodes.size(); ++i) {
+                WindNode& node = wind_nodes[i];
+                wind_previous_positions[i] = node.position;
+                if (node.anchored) {
+                    node.velocity = {0.0f, 0.0f, 0.0f};
                     continue;
                 }
 
-                auto& displacement = wind_offsets[i];
-                auto& velocity = wind_velocities[i];
-
-                if (height < 0.075f) {
-                    displacement = {0.0f, 0.0f, 0.0f};
-                    velocity = {0.0f, 0.0f, 0.0f};
-                    continue;
-                }
-
-                const bool foliage = rest.wind[2] > 0.5f;
-                const float tree_phase = rest.wind[1];
-                const float blade_phase = rest.wind[3];
-
-                const float gust_envelope =
+                const float gust =
                     1.0f +
-                    0.34f * std::sin(simulation_time * 0.47f + tree_phase) +
+                    0.34f * std::sin(simulation_time * 0.47f + node.tree_phase) +
                     0.19f * std::sin(simulation_time * 1.13f +
-                                     tree_phase * 1.71f);
-                const float eddies =
-                    0.12f * std::sin(simulation_time * 2.7f +
-                                     rest.position[0] * 1.9f +
-                                     rest.position[2] * 1.3f +
-                                     blade_phase * 2.0f);
+                                     node.tree_phase * 1.71f);
+                const float turbulence =
+                    0.13f * std::sin(simulation_time * 2.7f +
+                                     node.position[0] * 1.9f +
+                                     node.position[2] * 1.3f +
+                                     node.leaf_phase * 2.0f);
                 const float wind_speed = std::clamp(
-                    4.2f * gust_envelope + eddies, 0.8f, 8.8f);
+                    4.2f * gust + turbulence, 0.8f, 8.8f);
+                const float height = std::clamp(node.height, 0.0f, 1.25f);
+                const float foliage = node.foliage;
+                const float drag_coefficient = foliage > 0.5f ? 0.095f : 0.028f;
+                const float exposed_area = foliage > 0.5f
+                    ? 0.35f + height * 0.45f
+                    : height * height * 0.20f;
 
-                const float height_squared = height * height;
-                const float aerodynamic_force =
-                    wind_speed * wind_speed *
-                    (foliage ? 0.105f : 0.135f) *
-                    (foliage ? height : height_squared);
+                // Drag grows with the square of wind speed. The resulting
+                // acceleration is integrated into each shared mass node.
+                const float drag = 0.5f * 1.225f *
+                    drag_coefficient * exposed_area *
+                    wind_speed * wind_speed;
+                const float direction_variation =
+                    0.10f * std::sin(simulation_time * 0.61f +
+                                     node.tree_phase * 2.1f);
+                const float lateral = 0.12f * std::sin(
+                    simulation_time * 0.93f + node.tree_phase +
+                    node.leaf_phase);
+                const float inverse_mass = node.inverse_mass;
+                const float damping = foliage > 0.5f ? 1.65f : 2.8f;
 
-                const float stiffness = foliage ? 19.0f : 31.0f;
-                const float damping = foliage ? 4.8f : 7.2f;
-                const float gust_direction =
-                    1.0f + 0.10f * std::sin(
-                        simulation_time * 0.63f + tree_phase * 2.4f);
-                const float target_amount =
-                    aerodynamic_force / stiffness * gust_direction;
-                const float crosswind =
-                    0.12f * std::sin(simulation_time * 0.91f +
-                                     tree_phase + blade_phase) *
-                    target_amount;
-                const std::array<float, 3> target{
-                    wind_x * target_amount - wind_z * crosswind,
-                    foliage
-                        ? 0.045f * std::sin(
-                            simulation_time * 1.8f + blade_phase * 3.0f) *
-                          target_amount
-                        : 0.0f,
-                    wind_z * target_amount + wind_x * crosswind
-                };
+                node.velocity[0] +=
+                    (wind_x * (1.0f + direction_variation) * drag -
+                     wind_z * lateral * drag -
+                     damping * node.velocity[0]) *
+                    inverse_mass * step;
+                node.velocity[1] +=
+                    ((foliage > 0.5f
+                        ? 0.08f * std::sin(simulation_time * 1.9f +
+                                           node.leaf_phase * 2.7f) * drag
+                        : 0.0f) -
+                     damping * node.velocity[1]) *
+                    inverse_mass * step;
+                node.velocity[2] +=
+                    (wind_z * (1.0f + direction_variation) * drag +
+                     wind_x * lateral * drag -
+                     damping * node.velocity[2]) *
+                    inverse_mass * step;
 
-                const float mass = foliage ? 0.72f : 1.0f;
+                node.position[0] += node.velocity[0] * step;
+                node.position[1] += node.velocity[1] * step;
+                node.position[2] += node.velocity[2] * step;
+            }
+
+            // Position-based spring constraints preserve the original mesh
+            // edge lengths while allowing the whole connected tree to bend.
+            // Several solver iterations distribute a gust from the canopy
+            // down through rachises and trunk segments.
+            for (int iteration = 0; iteration < 6; ++iteration) {
+                for (const WindSpring& spring : wind_springs) {
+                    WindNode& a = wind_nodes[spring.a];
+                    WindNode& b = wind_nodes[spring.b];
+                    const float dx = b.position[0] - a.position[0];
+                    const float dy = b.position[1] - a.position[1];
+                    const float dz = b.position[2] - a.position[2];
+                    const float length = std::sqrt(
+                        dx*dx + dy*dy + dz*dz);
+                    if (length < 0.00001f) {
+                        continue;
+                    }
+
+                    const float inverse_a = a.anchored ? 0.0f : a.inverse_mass;
+                    const float inverse_b = b.anchored ? 0.0f : b.inverse_mass;
+                    const float inverse_total = inverse_a + inverse_b;
+                    if (inverse_total <= 0.0f) {
+                        continue;
+                    }
+
+                    const float error =
+                        (length - spring.rest_length) / length;
+                    const float correction = error * spring.stiffness;
+                    const float cx = dx * correction;
+                    const float cy = dy * correction;
+                    const float cz = dz * correction;
+
+                    if (!a.anchored) {
+                        const float weight = inverse_a / inverse_total;
+                        a.position[0] += cx * weight;
+                        a.position[1] += cy * weight;
+                        a.position[2] += cz * weight;
+                    }
+                    if (!b.anchored) {
+                        const float weight = inverse_b / inverse_total;
+                        b.position[0] -= cx * weight;
+                        b.position[1] -= cy * weight;
+                        b.position[2] -= cz * weight;
+                    }
+                }
+            }
+
+            // Reconstruct velocity after constraint corrections so the next
+            // substep retains the spring system's momentum and damping.
+            for (std::size_t i = 0; i < wind_nodes.size(); ++i) {
+                WindNode& node = wind_nodes[i];
+                if (node.anchored) {
+                    continue;
+                }
                 for (int axis = 0; axis < 3; ++axis) {
-                    const float spring_force =
-                        stiffness * (target[axis] - displacement[axis]);
-                    const float damping_force = damping * velocity[axis];
-                    const float acceleration =
-                        (spring_force - damping_force) / mass;
-                    velocity[axis] += acceleration * step;
-                    displacement[axis] += velocity[axis] * step;
+                    node.velocity[axis] =
+                        (node.position[axis] -
+                         wind_previous_positions[i][axis]) / step;
                 }
             }
         }
 
         auto* output = static_cast<Vertex*>(vertex_mapped);
-        for (std::size_t i = 0; i < wind_vertices.size(); ++i) {
-            output[i] = wind_vertices[i];
-            if (wind_vertices[i].wind[0] > 0.001f) {
-                output[i].position[0] += wind_offsets[i][0];
-                output[i].position[1] += wind_offsets[i][1];
-                output[i].position[2] += wind_offsets[i][2];
+        for (std::size_t i = 0; i < rest_vertices.size(); ++i) {
+            output[i] = rest_vertices[i];
+            const std::uint32_t node_index = vertex_wind_node[i];
+            if (node_index == UINT32_MAX) {
+                continue;
             }
+            const auto& position = wind_nodes[node_index].position;
+            output[i].position[0] = position[0];
+            output[i].position[1] = position[1];
+            output[i].position[2] = position[2];
         }
     }
 
