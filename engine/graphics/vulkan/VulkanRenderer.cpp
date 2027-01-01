@@ -2263,18 +2263,23 @@ struct VulkanRenderer::Impl {
                                 const bool union_depository=city.group==3 && slot==0;
                                 const float desired_x=city.x+static_cast<float>(gx)*city.spacing;
                                 const float desired_z=city.z+static_cast<float>(gz)*city.spacing;
-                                const float footprint_radius=0.5f*std::sqrt(width*width+depth*depth);
-                                float bx=desired_x,bz=desired_z;
-                                if(!find_safe_building_site(desired_x,desired_z,
-                                    footprint_radius,city.spacing,bx,bz)) continue;
-                                const float ground=terrain_height(bx,bz)+0.45f;
-                                const float height=union_depository?118.0f:
-                                    (city.group==3?66.0f+slot*5.5f:
-                                     (city.group==0?48.0f+slot*6.0f:42.0f+slot*5.0f));
+                                // Validate the ACTUAL tower footprint. The old
+                                // code accidentally used the preceding house's
+                                // width/depth here, allowing large towers to
+                                // pass a clearance test that was too small.
                                 const float width=union_depository?30.0f:
                                     (city.group==3?23.0f:20.0f);
                                 const float depth=union_depository?28.0f:
                                     (city.group==3?22.0f:20.0f);
+                                const float footprint_radius=
+                                    0.5f*std::sqrt(width*width+depth*depth);
+                                float bx=desired_x,bz=desired_z;
+                                if(!find_safe_building_site(desired_x,desired_z,
+                                    footprint_radius+4.0f,city.spacing,bx,bz)) continue;
+                                const float ground=terrain_height(bx,bz)+0.45f;
+                                const float height=union_depository?118.0f:
+                                    (city.group==3?66.0f+slot*5.5f:
+                                     (city.group==0?48.0f+slot*6.0f:42.0f+slot*5.0f));
                                 const std::array<float,3> tower_colour=
                                     union_depository?std::array<float,3>{0.54f,0.55f,0.53f}:
                                     (city.group==1?std::array<float,3>{0.48f,0.61f,0.66f}:
