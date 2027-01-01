@@ -1979,7 +1979,7 @@ struct VulkanRenderer::Impl {
                     }
                 };
                 if((junction_index%7u)==0u) {
-                    add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f,0.0f);
+                    add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f,0.75f);
                     add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f,1.0f);
                 }
             }
