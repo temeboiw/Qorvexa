@@ -51,9 +51,9 @@ int main()
     camera_config.pitch_limit_degrees = 85.0f;
     camera_config.invert_y = false;
     renderer.SetCameraConfig(camera_config);
-    Qorvexa::Logger::Info("3D camera and grid platform demo started.");
+    Qorvexa::Logger::Info("Tropical island exploration demo started.");
     Qorvexa::Logger::Info("Touch: drag the visible left joystick to move; drag right half to look.");
-    Qorvexa::Logger::Info("Keyboard: WASD move, mouse look, Space up, X down.");
+    Qorvexa::Logger::Info("Keyboard: WASD move and mouse look.");
     Qorvexa::Logger::Info("Camera FOV: 75 degrees (configurable in game/main.cpp).");
     Qorvexa::Logger::Info("Frame rate limit: 60 FPS. Press Q / Escape to quit.");
 
