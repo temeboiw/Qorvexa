@@ -2462,6 +2462,170 @@ struct VulkanRenderer::Impl {
         add_palm(7.2f,5.8f,1.10f,2.8f);
         add_palm(0.0f,-10.0f,0.88f,0.7f);
 
+        // Four-city Leonida motorway network. Grand Leonida is the hub:
+        // three radial expressways plus a coastal Port Aurora-Coral Bay link.
+        // Each direction has two lanes, a landscaped median, shoulders,
+        // reflective edge markings, guardrails and occasional overhead signs.
+        struct MotorwayRoute {
+            std::array<float,2> p0,p1,p2,p3;
+            const char* name;
+            bool bridge;
+        };
+        const MotorwayRoute motorway_routes[] = {
+            {{0.0f,-1050.0f},{9000.0f,-19000.0f},
+             {-43000.0f,-52000.0f},{-30000.0f,-84200.0f},
+             "Solstice - Grand Leonida",true},
+            {{-30000.0f,-84200.0f},{-47000.0f,-59000.0f},
+             {-52000.0f,-9000.0f},{-47950.0f,36000.0f},
+             "Grand Leonida - Port Aurora",true},
+            {{-30000.0f,-84200.0f},{18000.0f,-105000.0f},
+             {90000.0f,-30000.0f},{108000.0f,34500.0f},
+             "Grand Leonida - Coral Bay",true},
+            {{-47950.0f,36000.0f},{10000.0f,51000.0f},
+             {65000.0f,21000.0f},{108000.0f,34500.0f},
+             "Port Aurora - Coral Bay Coastal",false}
+        };
+        constexpr float motorway_pi=3.14159265359f;
+        const std::array<float,3> motorway_asphalt{0.055f,0.062f,0.070f};
+        const std::array<float,3> motorway_median{0.16f,0.27f,0.16f};
+        const std::array<float,3> motorway_rail{0.62f,0.66f,0.68f};
+        std::uint32_t motorway_road_id=900000u;
+        for(const MotorwayRoute& route:motorway_routes) {
+            constexpr int samples=144;
+            std::array<std::array<float,2>,samples+1> path_points{};
+            for(int i=0;i<=samples;++i) {
+                const float t=static_cast<float>(i)/samples;
+                const float u=1.0f-t;
+                path_points[static_cast<std::size_t>(i)]={
+                    u*u*u*route.p0[0]+3.0f*u*u*t*route.p1[0]+
+                        3.0f*u*t*t*route.p2[0]+t*t*t*route.p3[0],
+                    u*u*u*route.p0[1]+3.0f*u*u*t*route.p1[1]+
+                        3.0f*u*t*t*route.p2[1]+t*t*t*route.p3[1]};
+            }
+            const auto motorway_height=[&](int i) {
+                const float t=static_cast<float>(i)/samples;
+                const auto& p=path_points[static_cast<std::size_t>(i)];
+                float y=terrain_height(p[0],p[1])+1.15f;
+                // Long, gently graded bridge decks lift over river valleys.
+                if(route.bridge) {
+                    const float bridge_factor=std::clamp(
+                        std::min((t-0.39f)/0.07f,(0.61f-t)/0.07f),0.0f,1.0f);
+                    const float smooth=bridge_factor*bridge_factor*
+                        (3.0f-2.0f*bridge_factor);
+                    y+=smooth*10.0f;
+                }
+                return y;
+            };
+            for(int i=0;i<samples;++i) {
+                const auto& a=path_points[static_cast<std::size_t>(i)];
+                const auto& b=path_points[static_cast<std::size_t>(i+1)];
+                const float dx=b[0]-a[0],dz=b[1]-a[1];
+                const float length=std::max(std::sqrt(dx*dx+dz*dz),0.001f);
+                const float tx=dx/length,tz=dz/length;
+                const float nx=-tz,nz=tx;
+                const float y0=motorway_height(i),y1=motorway_height(i+1);
+                const float overlap=0.35f;
+                const auto strip=[&](float left,float right,
+                                     const std::array<float,3>& colour,
+                                     float lift) {
+                    add_quad({a[0]+nx*left-tx*overlap,y0+lift,a[1]+nz*left-tz*overlap},
+                             {b[0]+nx*left+tx*overlap,y1+lift,b[1]+nz*left+tz*overlap},
+                             {b[0]+nx*right+tx*overlap,y1+lift,b[1]+nz*right+tz*overlap},
+                             {a[0]+nx*right-tx*overlap,y0+lift,a[1]+nz*right-tz*overlap},
+                             colour);
+                };
+                // Divided 2x2 expressway: two 12.5 m carriageways and a
+                // landscaped 4 m median, giving a 29 m overall road width.
+                strip(-14.5f,-2.0f,motorway_asphalt,0.0f);
+                strip(2.0f,14.5f,motorway_asphalt,0.0f);
+                strip(-1.85f,1.85f,motorway_median,0.045f);
+                // Paved shoulders and bright outer edge lines.
+                strip(-16.2f,-14.5f,{0.22f,0.23f,0.23f},0.015f);
+                strip(14.5f,16.2f,{0.22f,0.23f,0.23f},0.015f);
+                strip(-14.35f,-14.18f,{0.88f,0.86f,0.72f},0.055f);
+                strip(14.18f,14.35f,{0.88f,0.86f,0.72f},0.055f);
+                // Dashed white lane separators in both directions.
+                if((i%8)<4) {
+                    strip(-10.4f,-10.22f,{0.91f,0.91f,0.85f},0.065f);
+                    strip(-6.25f,-6.07f,{0.91f,0.91f,0.85f},0.065f);
+                    strip(6.07f,6.25f,{0.91f,0.91f,0.85f},0.065f);
+                    strip(10.22f,10.4f,{0.91f,0.91f,0.85f},0.065f);
+                }
+                // Steel guardrails with regularly spaced support posts.
+                if((i%6)==0) {
+                    for(float side:{-1.0f,1.0f}) {
+                        const float edge=side*16.35f;
+                        const float px=a[0]+nx*edge,pz=a[1]+nz*edge;
+                        const float post_y=y0+0.12f;
+                        add_quad({px-0.055f,post_y,pz-0.055f},
+                                 {px+0.055f,post_y,pz-0.055f},
+                                 {px+0.055f,post_y+1.05f,pz+0.055f},
+                                 {px-0.055f,post_y+1.05f,pz+0.055f},motorway_rail);
+                        add_quad({px-0.055f,post_y,pz+0.055f},
+                                 {px+0.055f,post_y,pz+0.055f},
+                                 {px+0.055f,post_y+1.05f,pz-0.055f},
+                                 {px-0.055f,post_y+1.05f,pz-0.055f},motorway_rail);
+                    }
+                }
+                // Highway lane metadata: two lanes per direction, 33 m/s.
+                if((i%4)==0) {
+                    for(int direction=0;direction<2;++direction) {
+                        const float sign=direction==0?1.0f:-1.0f;
+                        for(float lane_offset:{-12.4f,-8.25f,8.25f,12.4f}) {
+                            const float offset=lane_offset;
+                            RoadLaneSegment lane{};
+                            const std::array<float,3> la{
+                                a[0]+nx*offset,y0+0.07f,a[1]+nz*offset};
+                            const std::array<float,3> lb{
+                                b[0]+nx*offset,y1+0.07f,b[1]+nz*offset};
+                            const bool forward=(lane_offset<0.0f)==(direction==0);
+                            lane.start=forward?la:lb;
+                            lane.end=forward?lb:la;
+                            lane.tangent={tx*(forward?1.0f:-1.0f),0.0f,
+                                          tz*(forward?1.0f:-1.0f)};
+                            lane.width=3.7f;
+                            lane.speed_limit_mps=33.3f;
+                            lane.road_id=motorway_road_id;
+                            lane.direction=static_cast<std::uint8_t>(direction);
+                            road_lane_segments.push_back(lane);
+                        }
+                    }
+                }
+            }
+            // Large green overhead guide signs at regular intervals. The
+            // panels are deliberately blank geometry until font/text atlasing
+            // is integrated, but their gantries and reflective borders read
+            // clearly from the road and from the air.
+            for(int i:{36,72,108}) {
+                const auto& p=path_points[static_cast<std::size_t>(i)];
+                const auto& before=path_points[static_cast<std::size_t>(i-1)];
+                const auto& after=path_points[static_cast<std::size_t>(i+1)];
+                const float dx=after[0]-before[0],dz=after[1]-before[1];
+                const float inv=1.0f/std::max(std::sqrt(dx*dx+dz*dz),0.001f);
+                const float nx=-dz*inv,nz=dx*inv;
+                const float y=motorway_height(i);
+                const float sign_x=p[0],sign_z=p[1];
+                const std::array<float,3> support{0.55f,0.57f,0.58f};
+                for(float side:{-1.0f,1.0f}) {
+                    const float sx=sign_x+nx*side*15.0f;
+                    const float sz=sign_z+nz*side*15.0f;
+                    add_quad({sx-0.12f,y,sz-0.12f},{sx+0.12f,y,sz-0.12f},
+                             {sx+0.12f,y+8.2f,sz+0.12f},{sx-0.12f,y+8.2f,sz+0.12f},support);
+                    add_quad({sx-0.12f,y,sz+0.12f},{sx+0.12f,y,sz+0.12f},
+                             {sx+0.12f,y+8.2f,sz-0.12f},{sx-0.12f,y+8.2f,sz-0.12f},support);
+                }
+                add_quad({sign_x-7.5f,y+6.6f,sign_z-0.12f},
+                         {sign_x+7.5f,y+6.6f,sign_z-0.12f},
+                         {sign_x+7.5f,y+8.0f,sign_z-0.12f},
+                         {sign_x-7.5f,y+8.0f,sign_z-0.12f},{0.035f,0.25f,0.13f});
+                add_quad({sign_x-7.5f,y+6.6f,sign_z+0.12f},
+                         {sign_x+7.5f,y+6.6f,sign_z+0.12f},
+                         {sign_x+7.5f,y+8.0f,sign_z+0.12f},
+                         {sign_x-7.5f,y+8.0f,sign_z+0.12f},{0.035f,0.25f,0.13f});
+            }
+            ++motorway_road_id;
+        }
+
         // Full spherical sky shell follows the camera. A hemisphere leaves
         // its lower circular edge exposed when flying above the terrain,
         // which appears as a black ring around the horizon at high altitude.
