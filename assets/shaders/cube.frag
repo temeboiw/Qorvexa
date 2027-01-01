@@ -387,13 +387,9 @@ vec3 atmosphericSky(vec3 direction) {
     sky += vec3(1.0, 0.72, 0.43) * atmosphericGlow * 0.075;
     sky += solarRadiance * solarDisc;
 
-    // The local kilometre-scale volumetric deck is only needed near the
-    // atmosphere. At orbital altitude the spherical global cloud layer above
-    // already represents the weather; skipping this raymarch avoids dozens
-    // of 3D-noise samples for every space-background pixel.
-    if (altitudeMetres < 12000.0) {
-        sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
-    }
+    // The local volumetric cloud layer remains part of the surface-world sky.
+    // Cloud coverage and density are controlled inside the cloud renderer.
+    sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
 
     return sky;
 }
