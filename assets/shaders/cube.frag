@@ -343,6 +343,75 @@ vec3 deepSpaceSky(vec3 direction) {
     return milkyWay + stars + glow;
 }
 
+
+vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
+    const float earthRadiusKm = 6371.0;
+    vec3 origin = vec3(
+        pushData.cameraTime.x * 0.001,
+        earthRadiusKm + pushData.cameraTime.y * 0.001,
+        pushData.cameraTime.z * 0.001
+    );
+    vec3 ray = normalize(direction);
+    float b = dot(origin, ray);
+    float c = dot(origin, origin) - earthRadiusKm * earthRadiusKm;
+    float discriminant = b*b - c;
+    hit = 0.0;
+    if (discriminant <= 0.0) return vec3(0.0);
+    float distanceToSurface = -b - sqrt(discriminant);
+    if (distanceToSurface <= 0.0) return vec3(0.0);
+    vec3 normal = normalize(origin + ray * distanceToSurface);
+    hit = 1.0;
+
+    const vec3 centers[7] = vec3[7](
+        vec3(-0.72, 0.24, 0.66), vec3(0.18, 0.78, 0.60),
+        vec3(0.83, 0.16,-0.52), vec3(-0.12,-0.66, 0.74),
+        vec3(-0.88,-0.22,-0.43), vec3(0.56,-0.58,-0.59),
+        vec3(0.02, 0.05,-1.00)
+    );
+    const float sizes[7] = float[7](0.76,0.64,0.70,0.73,0.62,0.68,0.57);
+    float land = 0.0;
+    for (int i=0; i<7; ++i) {
+        float angularDistance = acos(clamp(dot(normal, normalize(centers[i])), -1.0, 1.0));
+        float continentalNoise =
+            (noise3(normal * 13.0 + float(i)*7.1) - 0.5) * 0.20 +
+            (noise3(normal * 37.0 + float(i)*11.7) - 0.5) * 0.075;
+        float shape = 1.0 - smoothstep(
+            sizes[i] - 0.11, sizes[i] + 0.035,
+            angularDistance + continentalNoise
+        );
+        land = max(land, shape);
+    }
+
+    float broadTerrain = noise3(normal * 19.0);
+    float fineTerrain = noise3(normal * 83.0);
+    float elevation = broadTerrain * 0.72 + fineTerrain * 0.28;
+    vec3 ocean = mix(vec3(0.008,0.035,0.095), vec3(0.018,0.12,0.22),
+                     smoothstep(0.15,0.82,elevation));
+    vec3 lowland = mix(vec3(0.12,0.24,0.095), vec3(0.34,0.39,0.18),
+                       smoothstep(0.25,0.72,elevation));
+    vec3 highland = mix(vec3(0.30,0.28,0.22), vec3(0.72,0.74,0.70),
+                        smoothstep(0.72,0.91,elevation));
+    vec3 landColour = mix(lowland, highland, smoothstep(0.62,0.88,elevation));
+    float coast = smoothstep(0.02,0.20,land) * (1.0-smoothstep(0.20,0.55,land));
+    vec3 surface = mix(ocean, landColour, smoothstep(0.42,0.62,land));
+    surface = mix(surface, vec3(0.55,0.48,0.30), coast * 0.42);
+    float latitude = abs(normal.y);
+    surface = mix(surface, vec3(0.78,0.84,0.88), smoothstep(0.79,0.94,latitude));
+
+    vec3 cloudPoint = normal * 28.0 + vec3(time * 0.0015, 0.0, -time * 0.0009);
+    float cloudNoise = noise3(cloudPoint) * 0.68 +
+                       noise3(cloudPoint * 2.4 + 8.3) * 0.32;
+    float clouds = smoothstep(0.61,0.76,cloudNoise) * 0.58;
+    float sunlight = max(dot(normal, SUN_DIRECTION),0.0);
+    vec3 diffuse = surface * (0.075 + 1.18 * sunlight);
+    vec3 litClouds = mix(vec3(0.12,0.15,0.20), vec3(0.92,0.95,1.0),
+                         0.22 + 0.78*sunlight);
+    vec3 planet = mix(diffuse, litClouds, clouds);
+    float limb = pow(1.0-max(dot(-ray,normal),0.0),5.0);
+    planet += vec3(0.12,0.38,0.95) * limb * 1.25;
+    return planet;
+}
+
 vec3 atmosphericSky(vec3 direction) {
     float elevation = clamp(direction.y, 0.0, 1.0);
     float cosineSun = clamp(dot(direction, SUN_DIRECTION), -1.0, 1.0);
@@ -405,6 +474,13 @@ vec3 atmosphericSky(vec3 direction) {
     float aboveHorizon = smoothstep(-0.035, 0.12, direction.y);
     space *= aboveHorizon;
     sky = mix(sky, space, spaceBlend);
+
+    // Orbital background LOD: nearby terrain remains the detailed playable
+    // mesh, while the curved global planet appears beyond the atmosphere.
+    float planetHit = 0.0;
+    vec3 planet = renderGlobalPlanet(direction, pushData.cameraTime.w, planetHit);
+    float orbitalBlend = smoothstep(8000.0, 24000.0, altitudeMetres);
+    sky = mix(sky, planet, planetHit * orbitalBlend);
 
     // A compact atmospheric aureole is scattering, not a fake solar texture.
     // It naturally vanishes with the atmosphere while the stellar disc stays.
