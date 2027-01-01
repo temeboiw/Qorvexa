@@ -2569,26 +2569,22 @@ struct VulkanRenderer::Impl {
                 }
                 // Highway lane metadata: two lanes per direction, 33 m/s.
                 if((i%4)==0) {
-                    for(int direction=0;direction<2;++direction) {
-                        const float sign=direction==0?1.0f:-1.0f;
-                        for(float lane_offset:{-12.4f,-8.25f,8.25f,12.4f}) {
-                            const float offset=lane_offset;
-                            RoadLaneSegment lane{};
-                            const std::array<float,3> la{
-                                a[0]+nx*offset,y0+0.07f,a[1]+nz*offset};
-                            const std::array<float,3> lb{
-                                b[0]+nx*offset,y1+0.07f,b[1]+nz*offset};
-                            const bool forward=(lane_offset<0.0f)==(direction==0);
-                            lane.start=forward?la:lb;
-                            lane.end=forward?lb:la;
-                            lane.tangent={tx*(forward?1.0f:-1.0f),0.0f,
-                                          tz*(forward?1.0f:-1.0f)};
-                            lane.width=3.7f;
-                            lane.speed_limit_mps=33.3f;
-                            lane.road_id=motorway_road_id;
-                            lane.direction=static_cast<std::uint8_t>(direction);
-                            road_lane_segments.push_back(lane);
-                        }
+                    for(float lane_offset:{-12.4f,-8.25f,8.25f,12.4f}) {
+                        const bool forward=lane_offset<0.0f;
+                        RoadLaneSegment lane{};
+                        const std::array<float,3> la{
+                            a[0]+nx*lane_offset,y0+0.07f,a[1]+nz*lane_offset};
+                        const std::array<float,3> lb{
+                            b[0]+nx*lane_offset,y1+0.07f,b[1]+nz*lane_offset};
+                        lane.start=forward?la:lb;
+                        lane.end=forward?lb:la;
+                        lane.tangent={tx*(forward?1.0f:-1.0f),0.0f,
+                                      tz*(forward?1.0f:-1.0f)};
+                        lane.width=3.7f;
+                        lane.speed_limit_mps=33.3f;
+                        lane.road_id=motorway_road_id;
+                        lane.direction=static_cast<std::uint8_t>(forward?0:1);
+                        road_lane_segments.push_back(lane);
                     }
                 }
             }
