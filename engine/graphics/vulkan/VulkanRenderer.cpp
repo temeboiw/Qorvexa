@@ -1429,12 +1429,15 @@ struct VulkanRenderer::Impl {
             identity_instance.color[2]=identity_instance.color[3]=1.0f;
         building_instances.push_back(identity_instance);
 
-        struct CityStyle { float x; float z; int blocks; float spacing; int kind; };
+        struct CityStyle { float x; float z; int blocks; float spacing; int kind; const char* name; };
+        // Five adjoining, human-scale districts form one compact city around
+        // the downtown spawn rather than three isolated city islands.
         const CityStyle cities[] = {
-            // Human-scale blocks: approximately 100-115 m between streets.
-            {0.0f, 0.0f, 17, 115.0f, 0},
-            {-24500.0f, 18500.0f, 15, 105.0f, 1},
-            {31500.0f, -24500.0f, 15, 110.0f, 2}
+            {0.0f, 0.0f, 13, 62.0f, 0, "Solstice Downtown"},
+            {-800.0f, 0.0f, 13, 62.0f, 1, "Palmhaven"},
+            {800.0f, 0.0f, 13, 62.0f, 2, "Calle Verde"},
+            {-400.0f, 800.0f, 13, 62.0f, 3, "Azure Coast"},
+            {400.0f, 800.0f, 13, 62.0f, 4, "Ironwood"}
         };
         auto make_instance = [](float cx,float cy,float cz,float sx,float sy,float sz,
                                  const std::array<float,3>& colour,float yaw=0.0f) {
@@ -1462,7 +1465,7 @@ struct VulkanRenderer::Impl {
                                            float width,float height,float depth,
                                            float yaw,int roof_style,
                                            const std::array<float,3>& wall,
-                                           float variation) {
+                                           float variation,bool garage) {
             const float cs=std::cos(yaw), sn=std::sin(yaw);
             const auto point = [&](float x,float y,float z) {
                 return std::array<float,3>{cx+cs*x+sn*z,y,cz-sn*x+cs*z};
@@ -1484,6 +1487,7 @@ struct VulkanRenderer::Impl {
             const float window_w=std::clamp(width*0.105f,0.78f,1.35f);
             const float window_h=std::clamp(height*0.25f,0.82f,1.25f);
             for(float wx : {-width*0.27f,width*0.27f}) {
+                if(garage && wx>0.0f) continue;
                 const float y0=window_y-window_h*0.5f;
                 const float y1=window_y+window_h*0.5f;
                 const float x0=wx-window_w*0.5f, x1=wx+window_w*0.5f;
@@ -1501,20 +1505,41 @@ struct VulkanRenderer::Impl {
                          point(wx-0.035f,y1,front-0.025f),trim);
             }
             // Simple front door, transom and a short entry step.
+            const float door_center=garage?-width*0.22f:0.0f;
             const float door_half=std::min(0.52f,width*0.09f);
-            add_quad(point(-door_half,ground+0.12f,front-0.035f),
-                     point( door_half,ground+0.12f,front-0.035f),
-                     point( door_half,ground+2.05f,front-0.035f),
-                     point(-door_half,ground+2.05f,front-0.035f),door);
-            add_quad(point(-door_half,ground+2.12f,front-0.04f),
-                     point( door_half,ground+2.12f,front-0.04f),
-                     point( door_half,ground+2.38f,front-0.04f),
-                     point(-door_half,ground+2.38f,front-0.04f),glass);
-            add_quad(point(-1.0f,ground+0.10f,front-0.75f),
-                     point( 1.0f,ground+0.10f,front-0.75f),
-                     point( 1.0f,ground+0.10f,front+0.08f),
-                     point(-1.0f,ground+0.10f,front+0.08f),
+            add_quad(point(door_center-door_half,ground+0.12f,front-0.035f),
+                     point(door_center+door_half,ground+0.12f,front-0.035f),
+                     point(door_center+door_half,ground+2.05f,front-0.035f),
+                     point(door_center-door_half,ground+2.05f,front-0.035f),door);
+            add_quad(point(door_center-door_half,ground+2.12f,front-0.04f),
+                     point(door_center+door_half,ground+2.12f,front-0.04f),
+                     point(door_center+door_half,ground+2.38f,front-0.04f),
+                     point(door_center-door_half,ground+2.38f,front-0.04f),glass);
+            add_quad(point(door_center-1.0f,ground+0.10f,front-0.75f),
+                     point(door_center+1.0f,ground+0.10f,front-0.75f),
+                     point(door_center+1.0f,ground+0.10f,front+0.08f),
+                     point(door_center-1.0f,ground+0.10f,front+0.08f),
                      {0.58f,0.55f,0.49f});
+            if(garage) {
+                const float gx0=half_w+0.15f, gx1=half_w+2.95f;
+                const float gy0=ground+0.12f, gy1=ground+2.45f;
+                add_quad(point(gx0-0.13f,gy0-0.10f,front),
+                         point(gx1+0.13f,gy0-0.10f,front),
+                         point(gx1+0.13f,gy1+0.10f,front),
+                         point(gx0-0.13f,gy1+0.10f,front),trim);
+                add_quad(point(gx0,gy0,front-0.045f),
+                         point(gx1,gy0,front-0.045f),
+                         point(gx1,gy1,front-0.045f),
+                         point(gx0,gy1,front-0.045f),{0.70f,0.71f,0.68f});
+                for(int slat=1;slat<6;++slat) {
+                    const float sy=gy0+(gy1-gy0)*slat/6.0f;
+                    add_quad(point(gx0,sy,front-0.065f),
+                             point(gx1,sy,front-0.065f),
+                             point(gx1,sy+0.035f,front-0.065f),
+                             point(gx0,sy+0.035f,front-0.065f),
+                             {0.42f,0.44f,0.43f});
+                }
+            }
 
             // Roofs are real low-poly roof planes, not a cube stretched over
             // the building. Miami mix: barrel-tile hips, gables and flat roofs.
@@ -1584,19 +1609,18 @@ struct VulkanRenderer::Impl {
             // A small covered entry porch makes the silhouette less box-like.
             if(height<8.5f) {
                 const float porch_y=ground+2.65f;
-                add_quad(point(-1.65f,porch_y,front-1.65f),
-                         point(1.65f,porch_y,front-1.65f),
-                         point(1.65f,porch_y+0.08f,front+0.05f),
-                         point(-1.65f,porch_y+0.08f,front+0.05f),
+                add_quad(point(door_center-1.65f,porch_y,front-1.65f),
+                         point(door_center+1.65f,porch_y,front-1.65f),
+                         point(door_center+1.65f,porch_y+0.08f,front+0.05f),
+                         point(door_center-1.65f,porch_y+0.08f,front+0.05f),
                          {0.48f,0.25f,0.13f});
-                for(float px : {-1.35f,1.35f}) {
+                for(float px : {door_center-1.35f,door_center+1.35f}) {
                     add_quad(point(px-0.07f,ground,front-1.48f),
                              point(px+0.07f,ground,front-1.48f),
                              point(px+0.07f,porch_y,front-1.48f),
                              point(px-0.07f,porch_y,front-1.48f),trim);
                 }
             }
-            (void)variation;
         };
 
         for(const CityStyle& city:cities) {
@@ -1649,6 +1673,31 @@ struct VulkanRenderer::Impl {
                              {a[0]-nx*half_width-tx*overlap,y0,a[1]-nz*half_width-tz*overlap},
                              asphalt);
 
+                    // Raised continuous sidewalks and small curb strips run
+                    // along both sides of each curved carriageway.
+                    const float sidewalk_inner=half_width+0.18f;
+                    const float sidewalk_outer=half_width+2.45f;
+                    const float sidewalk_y0=y0+0.105f;
+                    const float sidewalk_y1=y1+0.105f;
+                    for(float side : {-1.0f,1.0f}) {
+                        const float ix=nx*side*sidewalk_inner;
+                        const float iz=nz*side*sidewalk_inner;
+                        const float ox=nx*side*sidewalk_outer;
+                        const float oz=nz*side*sidewalk_outer;
+                        add_quad({a[0]+ix-tx*overlap,sidewalk_y0,a[1]+iz-tz*overlap},
+                                 {b[0]+ix+tx*overlap,sidewalk_y1,b[1]+iz+tz*overlap},
+                                 {b[0]+ox+tx*overlap,sidewalk_y1,b[1]+oz+tz*overlap},
+                                 {a[0]+ox-tx*overlap,sidewalk_y0,a[1]+oz-tz*overlap},
+                                 {0.48f,0.48f,0.45f});
+                        const float curb_inner=half_width-0.05f;
+                        const float curb_outer=half_width+0.22f;
+                        add_quad({a[0]+nx*side*curb_inner,y0+0.09f,a[1]+nz*side*curb_inner},
+                                 {b[0]+nx*side*curb_inner,y1+0.09f,b[1]+nz*side*curb_inner},
+                                 {b[0]+nx*side*curb_outer,y1+0.09f,b[1]+nz*side*curb_outer},
+                                 {a[0]+nx*side*curb_outer,y0+0.09f,a[1]+nz*side*curb_outer},
+                                 {0.67f,0.66f,0.61f});
+                    }
+
                     // Explicit directional lane-centre paths. The two
                     // directions are separated by a centre divider.
                     for(int direction=0;direction<2;++direction) {
@@ -1694,6 +1743,37 @@ struct VulkanRenderer::Impl {
                                  {0.92f,0.72f,0.20f});
                     }
                 }
+                // Streetlights sit just outside the sidewalks at regular
+                // intervals. Crossed pole faces keep slim posts visible.
+                for(int sample=24;sample<160;sample+=48) {
+                    const auto& p=path.points[static_cast<std::size_t>(sample)];
+                    const auto& before=path.points[static_cast<std::size_t>(sample-1)];
+                    const auto& after=path.points[static_cast<std::size_t>(sample+1)];
+                    const float dx=after[0]-before[0], dz=after[1]-before[1];
+                    const float inv=1.0f/std::max(std::sqrt(dx*dx+dz*dz),0.001f);
+                    const float nx=-dz*inv, nz=dx*inv;
+                    const float base_y=point_y(p)+0.12f;
+                    for(float side : {-1.0f,1.0f}) {
+                        const float lx=p[0]+nx*side*(half_width+3.1f);
+                        const float lz=p[1]+nz*side*(half_width+3.1f);
+                        const float pole_top=base_y+5.8f;
+                        const std::array<float,3> pole{0.20f,0.21f,0.22f};
+                        add_quad({lx-0.075f,base_y,lz},{lx+0.075f,base_y,lz},
+                                 {lx+0.075f,pole_top,lz},{lx-0.075f,pole_top,lz},pole);
+                        add_quad({lx,base_y,lz-0.075f},{lx,base_y,lz+0.075f},
+                                 {lx,pole_top,lz+0.075f},{lx,pole_top,lz-0.075f},pole);
+                        const float arm_x=p[0]-nx*side*0.8f;
+                        const float arm_z=p[1]-nz*side*0.8f;
+                        add_quad({lx,pole_top-0.12f,lz},{arm_x,pole_top-0.12f,arm_z},
+                                 {arm_x,pole_top+0.04f,arm_z},{lx,pole_top+0.04f,lz},
+                                 {0.20f,0.21f,0.22f});
+                        add_quad({arm_x-0.42f,pole_top-0.05f,arm_z-0.22f},
+                                 {arm_x+0.42f,pole_top-0.05f,arm_z-0.22f},
+                                 {arm_x+0.42f,pole_top+0.10f,arm_z+0.22f},
+                                 {arm_x-0.42f,pole_top+0.10f,arm_z+0.22f},
+                                 {0.95f,0.83f,0.58f});
+                    }
+                }
                 // Circular asphalt caps close open road ends cleanly.
                 const auto add_cap=[&](const std::array<float,2>& center) {
                     const float y=point_y(center)+0.012f;
@@ -1718,26 +1798,27 @@ struct VulkanRenderer::Impl {
                 add_cap(path.points.back());
                 road_paths.push_back(std::move(path));
             };
-            const float span=cityHalf*0.92f;
-            add_curved_road({city.x-span,city.z-span*0.25f},
-                            {city.x-span*0.28f,city.z-span*0.92f},
-                            {city.x+span*0.18f,city.z+span*0.85f},
-                            {city.x+span,city.z+span*0.18f},15.0f);
-            add_curved_road({city.x-span*0.55f,city.z+span},
-                            {city.x-span*0.05f,city.z+span*0.25f},
-                            {city.x+span*0.10f,city.z-span*0.45f},
-                            {city.x+span*0.72f,city.z-span},13.0f);
-            add_curved_road({city.x-span,city.z+span*0.55f},
-                            {city.x-span*0.88f,city.z+span*0.95f},
-                            {city.x+span*0.78f,city.z+span*0.92f},
-                            {city.x+span,city.z+span*0.42f},11.0f);
-
-            // Downtown's main approach bends out to the central river bridge,
-            // linking the city centre to the neighbourhoods on the far bank.
+            const float span=cityHalf*0.96f;
+            // Seven gently bending avenues in each direction create short,
+            // connected blocks instead of three isolated roads.
+            for(int line=-3;line<=3;++line) {
+                const float offset=static_cast<float>(line)*city.spacing*2.0f;
+                const float bend_a=std::sin(static_cast<float>(line)*0.83f+city.kind)*18.0f;
+                const float bend_b=std::cos(static_cast<float>(line)*0.71f+city.kind)*16.0f;
+                const float width=(line==0)?14.0f:(city.kind==1?10.5f:11.5f);
+                add_curved_road({city.x-span,city.z+offset},
+                                {city.x-span*0.34f,city.z+offset+bend_a},
+                                {city.x+span*0.34f,city.z+offset-bend_b},
+                                {city.x+span,city.z+offset+bend_a*0.25f},width);
+                add_curved_road({city.x+offset,city.z-span},
+                                {city.x+offset+bend_b,city.z-span*0.34f},
+                                {city.x+offset-bend_a,city.z+span*0.34f},
+                                {city.x+offset+bend_b*0.25f,city.z+span},width);
+            }
             if(city.kind==0) {
                 const float bridge_z=river_z(city.x);
-                add_curved_road({city.x,city.z+span*0.18f},
-                                {city.x-95.0f,city.z+span*0.75f},
+                add_curved_road({city.x,city.z+span*0.72f},
+                                {city.x-95.0f,city.z+span*1.18f},
                                 {city.x+115.0f,bridge_z-360.0f},
                                 {city.x,bridge_z-145.0f},13.0f);
             }
@@ -1775,11 +1856,12 @@ struct VulkanRenderer::Impl {
                     }
                 }
             }
-            for(const auto& junction:junctions) {
+            for(std::size_t junction_index=0;junction_index<junctions.size();++junction_index) {
+                const auto& junction=junctions[junction_index];
                 const float radius=0.72f*std::max_element(
                     road_paths.begin(),road_paths.end(),
                     [](const RoadPath& a,const RoadPath& b){return a.width<b.width;})->width;
-                const float y=terrain_height(junction[0],junction[1])+0.90f;
+                const float y=terrain_height(junction[0],junction[1])+0.98f;
                 const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
                 vertices.push_back({{junction[0],y,junction[1]},
                                     {asphalt[0],asphalt[1],asphalt[2]}});
@@ -1793,6 +1875,64 @@ struct VulkanRenderer::Impl {
                 for(int k=0;k<steps;++k)
                     indices.insert(indices.end(),{base,base+2u+static_cast<std::uint32_t>(k),
                                                    base+1u+static_cast<std::uint32_t>(k)});
+
+                // Zebra crossings on the four approaches.
+                const float cross_y=y+0.025f;
+                for(int stripe=0;stripe<6;++stripe) {
+                    const float along=-5.0f+static_cast<float>(stripe)*2.0f;
+                    const float across=radius+1.0f;
+                    add_quad({junction[0]+along,cross_y,junction[1]-across},
+                             {junction[0]+along+0.72f,cross_y,junction[1]-across},
+                             {junction[0]+along+0.72f,cross_y,junction[1]-across+4.0f},
+                             {junction[0]+along,cross_y,junction[1]-across+4.0f},
+                             {0.86f,0.86f,0.80f});
+                    add_quad({junction[0]+along,cross_y,junction[1]+across},
+                             {junction[0]+along+0.72f,cross_y,junction[1]+across},
+                             {junction[0]+along+0.72f,cross_y,junction[1]+across-4.0f},
+                             {junction[0]+along,cross_y,junction[1]+across-4.0f},
+                             {0.86f,0.86f,0.80f});
+                    add_quad({junction[0]-across,cross_y,junction[1]+along},
+                             {junction[0]-across+4.0f,cross_y,junction[1]+along},
+                             {junction[0]-across+4.0f,cross_y,junction[1]+along+0.72f},
+                             {junction[0]-across,cross_y,junction[1]+along+0.72f},
+                             {0.86f,0.86f,0.80f});
+                    add_quad({junction[0]+across,cross_y,junction[1]+along},
+                             {junction[0]+across-4.0f,cross_y,junction[1]+along},
+                             {junction[0]+across-4.0f,cross_y,junction[1]+along+0.72f},
+                             {junction[0]+across,cross_y,junction[1]+along+0.72f},
+                             {0.86f,0.86f,0.80f});
+                }
+                // Two compact traffic-signal assemblies mark selected
+                // junctions; all three coloured aspects are modelled.
+                const auto add_signal_unit=[&](float sx,float sz) {
+                    const float ground=terrain_height(sx,sz)+0.15f;
+                    const float top=ground+4.75f;
+                    const std::array<float,3> pole{0.18f,0.19f,0.20f};
+                    add_quad({sx-0.09f,ground,sz},{sx+0.09f,ground,sz},
+                             {sx+0.09f,top,sz},{sx-0.09f,top,sz},pole);
+                    add_quad({sx,ground,sz-0.09f},{sx,ground,sz+0.09f},
+                             {sx,top,sz+0.09f},{sx,top,sz-0.09f},pole);
+                    const float head_y=ground+3.25f, head_z=sz-0.32f;
+                    add_quad({sx-0.30f,head_y,head_z},{sx+0.30f,head_y,head_z},
+                             {sx+0.30f,head_y+1.18f,head_z},
+                             {sx-0.30f,head_y+1.18f,head_z},{0.075f,0.08f,0.085f});
+                    const std::array<std::array<float,3>,3> lights{{
+                        {{0.95f,0.055f,0.035f}},{{0.98f,0.56f,0.045f}},
+                        {{0.06f,0.78f,0.20f}}
+                    }};
+                    for(int lamp=0;lamp<3;++lamp) {
+                        const float ly=head_y+0.13f+static_cast<float>(2-lamp)*0.36f;
+                        add_quad({sx-0.19f,ly,head_z-0.025f},
+                                 {sx+0.19f,ly,head_z-0.025f},
+                                 {sx+0.19f,ly+0.27f,head_z-0.025f},
+                                 {sx-0.19f,ly+0.27f,head_z-0.025f},
+                                 lights[static_cast<std::size_t>(lamp)]);
+                    }
+                };
+                if((junction_index%3u)==0u) {
+                    add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f);
+                    add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f);
+                }
             }
             constexpr int chunk_lots=4;
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
@@ -1825,11 +1965,17 @@ struct VulkanRenderer::Impl {
                                     (std::sin(base_seed*41.7f)-0.5f)*5.0f;
                                 const float lot_x=city.x+gx*city.spacing+offset_x;
                                 const float lot_z=city.z+gz*city.spacing+offset_z;
+                                const float nearest_road_x=city.x+
+                                    std::round(static_cast<float>(gx)*0.5f)*2.0f*city.spacing;
+                                const float nearest_road_z=city.z+
+                                    std::round(static_cast<float>(gz)*0.5f)*2.0f*city.spacing;
+                                const float to_road_x=nearest_road_x-lot_x;
+                                const float to_road_z=nearest_road_z-lot_z;
                                 float yaw=0.0f;
-                                if(std::abs(offset_x)>std::abs(offset_z))
-                                    yaw=offset_x>0.0f?1.5707963f:-1.5707963f;
+                                if(std::abs(to_road_x)<std::abs(to_road_z))
+                                    yaw=to_road_x>0.0f?-1.5707963f:1.5707963f;
                                 else
-                                    yaw=offset_z>0.0f?3.1415926f:0.0f;
+                                    yaw=to_road_z>0.0f?3.1415926f:0.0f;
 
                                 const bool two_storey=variation>0.48f;
                                 float height=two_storey
@@ -1844,6 +1990,9 @@ struct VulkanRenderer::Impl {
 
                                 const float width=9.0f+variation*4.8f;
                                 const float depth=10.0f+(1.0f-variation)*5.8f;
+                                const bool garage=variation>(city.kind==1?0.34f:
+                                    (city.kind==4?0.28f:0.62f));
+                                const bool has_driveway=garage || variation>0.30f;
                                 const float ground=terrain_height(lot_x,lot_z)+0.35f;
                                 const std::array<std::array<float,3>,6> walls{{
                                     {{0.82f,0.72f,0.57f}},{{0.78f,0.76f,0.67f}},
@@ -1859,31 +2008,61 @@ struct VulkanRenderer::Impl {
                                     width,height,depth,wall,yaw);
                                 building_instances.push_back(house);
                                 add_house_details(lot_x,ground,lot_z,width,height,depth,
-                                                  yaw,roof_style,wall,variation);
+                                                  yaw,roof_style,wall,variation,garage);
                                 if(walkup) far_instances.push_back(house);
 
-                                // Short concrete drive and a front garden patch.
                                 const float cs=std::cos(yaw), sn=std::sin(yaw);
                                 const auto yard_point=[&](float lx,float y,float lz) {
                                     return std::array<float,3>{lot_x+cs*lx+sn*lz,y,
                                                                lot_z-sn*lx+cs*lz};
                                 };
-                                const float front_z=-depth*0.5f-5.0f;
-                                const float yard_y=ground+0.045f;
-                                add_quad(yard_point(-1.35f,yard_y,front_z),
-                                         yard_point(1.35f,yard_y,front_z),
-                                         yard_point(1.35f,yard_y,front_z+6.0f),
-                                         yard_point(-1.35f,yard_y,front_z+6.0f),
-                                         {0.38f,0.39f,0.35f});
+                                if(garage) {
+                                    const float garage_local_x=width*0.5f+1.55f;
+                                    const float garage_x=lot_x+cs*garage_local_x;
+                                    const float garage_z=lot_z-sn*garage_local_x;
+                                    const InstanceData garage_body=make_instance(
+                                        garage_x,ground+1.38f,garage_z,
+                                        3.1f,2.76f,5.8f,wall,yaw);
+                                    building_instances.push_back(garage_body);
+                                    add_quad(yard_point(width*0.5f,ground+2.82f,-3.0f),
+                                             yard_point(width*0.5f+3.1f,ground+2.82f,-3.0f),
+                                             yard_point(width*0.5f+3.1f,ground+2.82f,3.0f),
+                                             yard_point(width*0.5f,ground+2.82f,3.0f),
+                                             {0.48f,0.43f,0.34f});
+                                }
+                                if(has_driveway) {
+                                    const float road_distance=std::min(
+                                        std::abs(to_road_x),std::abs(to_road_z));
+                                    const float drive_length=std::clamp(
+                                        road_distance-depth*0.5f-9.0f,1.0f,20.0f);
+                                    const float drive_width=garage?3.15f:2.35f;
+                                    const float yard_y=ground+0.065f;
+                                    const float front_start=-depth*0.5f-0.12f;
+                                    const float front_end=front_start-drive_length;
+                                    add_quad(yard_point(-drive_width*0.5f,yard_y,front_start),
+                                             yard_point(drive_width*0.5f,yard_y,front_start),
+                                             yard_point(drive_width*0.5f,yard_y,front_end),
+                                             yard_point(-drive_width*0.5f,yard_y,front_end),
+                                             {0.48f,0.48f,0.45f});
+                                }
+                                add_quad(yard_point(-width*0.42f,ground+0.035f,-depth*0.5f-0.7f),
+                                         yard_point(width*0.42f,ground+0.035f,-depth*0.5f-0.7f),
+                                         yard_point(width*0.42f,ground+0.035f,-depth*0.5f-2.0f),
+                                         yard_point(-width*0.42f,ground+0.035f,-depth*0.5f-2.0f),
+                                         {0.19f,0.34f,0.17f});
                             }
 
                             // Sparse neighbourhood shops / low-rise apartments
                             // sit at selected intersections, never as giant towers.
-                            if(city.kind==0 && std::abs(gx)<4 && std::abs(gz)<4 &&
-                               ((gx+gz)%3==0)) {
+                            if((city.kind==0 && std::abs(gx)<4 && std::abs(gz)<4 &&
+                                ((gx+gz)%3==0)) ||
+                               (city.kind==2 && gx%3==0 && gz%2==0) ||
+                               (city.kind==4 && std::abs(gx)<5 && std::abs(gz)<5 &&
+                                ((gx+gz)%4==0))) {
                                 const float seed=std::sin(gx*23.17f+gz*61.91f);
                                 const float v=seed-std::floor(seed);
-                                const float h=10.0f+v*5.0f;
+                                const float h=city.kind==4?5.5f+v*3.0f:
+                                    (city.kind==2?7.0f+v*4.0f:10.0f+v*5.0f);
                                 const float bx=city.x+gx*city.spacing;
                                 const float bz=city.z+gz*city.spacing;
                                 const auto colour=std::array<float,3>{0.70f,0.68f,0.61f};
