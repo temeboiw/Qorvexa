@@ -93,11 +93,12 @@ Mat4 RotationY(float angle)
     return result;
 }
 
-Mat4 Perspective(float aspect)
+Mat4 Perspective(float aspect, float fov_degrees)
 {
-    constexpr float fov = 0.78539816339f;
     constexpr float near_plane = 0.1f;
-    constexpr float far_plane = 100.0f;
+    constexpr float far_plane = 250.0f;
+    constexpr float pi = 3.14159265359f;
+    const float fov = std::clamp(fov_degrees, 30.0f, 110.0f) * pi / 180.0f;
     const float scale = 1.0f / std::tan(fov * 0.5f);
 
     Mat4 result{};
@@ -105,8 +106,52 @@ Mat4 Perspective(float aspect)
     result.value[5] = -scale;
     result.value[10] = far_plane / (near_plane - far_plane);
     result.value[11] = -1.0f;
-    result.value[14] =
-        (far_plane * near_plane) / (near_plane - far_plane);
+    result.value[14] = (far_plane * near_plane) / (near_plane - far_plane);
+    return result;
+}
+
+float Dot3(const std::array<float, 3>& a, const std::array<float, 3>& b)
+{
+    return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+}
+
+std::array<float, 3> Normalize3(const std::array<float, 3>& v)
+{
+    const float length = std::sqrt(std::max(Dot3(v, v), 0.000001f));
+    return {v[0] / length, v[1] / length, v[2] / length};
+}
+
+std::array<float, 3> Cross3(
+    const std::array<float, 3>& a, const std::array<float, 3>& b)
+{
+    return {a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0]};
+}
+
+Mat4 LookAt(
+    const std::array<float, 3>& eye,
+    const std::array<float, 3>& direction)
+{
+    const std::array<float, 3> forward = Normalize3(direction);
+    const std::array<float, 3> world_up{0.0f, 1.0f, 0.0f};
+    const std::array<float, 3> right = Normalize3(Cross3(forward, world_up));
+    const std::array<float, 3> up = Cross3(right, forward);
+
+    Mat4 result{};
+    result.value[0] = right[0];
+    result.value[1] = up[0];
+    result.value[2] = -forward[0];
+    result.value[4] = right[1];
+    result.value[5] = up[1];
+    result.value[6] = -forward[1];
+    result.value[8] = right[2];
+    result.value[9] = up[2];
+    result.value[10] = -forward[2];
+    result.value[12] = -Dot3(right, eye);
+    result.value[13] = -Dot3(up, eye);
+    result.value[14] = Dot3(forward, eye);
+    result.value[15] = 1.0f;
     return result;
 }
 
@@ -209,6 +254,13 @@ struct VulkanRenderer::Impl {
     VkFence in_flight = VK_NULL_HANDLE;
 
     float rotation = 0.0f;
+    float field_of_view = 75.0f;
+    std::array<float, 3> camera_position{0.0f, 2.4f, 7.0f};
+    float camera_yaw = 0.0f;
+    float camera_pitch = -0.22f;
+    std::uint32_t grid_first_index = 0;
+    std::uint32_t grid_index_count = 0;
+    Window* window = nullptr;
     bool initialized = false;
 
     QueueFamilies FindQueueFamilies(VkPhysicalDevice candidate)
@@ -931,8 +983,9 @@ struct VulkanRenderer::Impl {
                vkCreateFence(device, &fence, nullptr, &in_flight) == VK_SUCCESS;
     }
 
-    bool Initialize(Window& window)
+    bool Initialize(Window& target_window)
     {
+        window = &target_window;
         if (!CreateInstance() ||
             !CreateSurface(window) ||
             !SelectPhysicalDevice() ||
@@ -945,12 +998,52 @@ struct VulkanRenderer::Impl {
             return false;
         }
 
+        std::vector<Vertex> vertices(CubeVertices.begin(), CubeVertices.end());
+        std::vector<std::uint16_t> indices(CubeIndices.begin(), CubeIndices.end());
+        grid_first_index = static_cast<std::uint32_t>(indices.size());
+
+        constexpr int grid_extent = 20;
+        constexpr float grid_y = -1.12f;
+        constexpr float half_width = 0.012f;
+        auto add_grid_quad = [&](float x0, float z0, float x1, float z1,
+                                 const std::array<float, 3>& color) {
+            const auto base = static_cast<std::uint16_t>(vertices.size());
+            if (x0 == x1) {
+                vertices.push_back({{x0-half_width,grid_y,z0},{color[0],color[1],color[2]}});
+                vertices.push_back({{x0+half_width,grid_y,z0},{color[0],color[1],color[2]}});
+                vertices.push_back({{x1+half_width,grid_y,z1},{color[0],color[1],color[2]}});
+                vertices.push_back({{x1-half_width,grid_y,z1},{color[0],color[1],color[2]}});
+            } else {
+                vertices.push_back({{x0,grid_y,z0-half_width},{color[0],color[1],color[2]}});
+                vertices.push_back({{x0,grid_y,z0+half_width},{color[0],color[1],color[2]}});
+                vertices.push_back({{x1,grid_y,z1+half_width},{color[0],color[1],color[2]}});
+                vertices.push_back({{x1,grid_y,z1-half_width},{color[0],color[1],color[2]}});
+            }
+            indices.insert(indices.end(), {
+                base, static_cast<std::uint16_t>(base+1),
+                static_cast<std::uint16_t>(base+2), base,
+                static_cast<std::uint16_t>(base+2),
+                static_cast<std::uint16_t>(base+3)});
+        };
+
+        for (int line = -grid_extent; line <= grid_extent; ++line) {
+            const float p = static_cast<float>(line);
+            const std::array<float,3> neutral{0.20f,0.25f,0.33f};
+            add_grid_quad(p, -static_cast<float>(grid_extent),
+                          p, static_cast<float>(grid_extent),
+                          line == 0 ? std::array<float,3>{0.95f,0.25f,0.25f} : neutral);
+            add_grid_quad(-static_cast<float>(grid_extent), p,
+                          static_cast<float>(grid_extent), p,
+                          line == 0 ? std::array<float,3>{0.25f,0.65f,1.0f} : neutral);
+        }
+        grid_index_count = static_cast<std::uint32_t>(indices.size()) - grid_first_index;
+
         if (!CreateBuffer(
-                sizeof(CubeVertices), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                CubeVertices.data(), vertex_buffer, vertex_memory) ||
+                vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                vertices.data(), vertex_buffer, vertex_memory) ||
             !CreateBuffer(
-                sizeof(CubeIndices), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                CubeIndices.data(), index_buffer, index_memory) ||
+                indices.size() * sizeof(std::uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                indices.data(), index_buffer, index_memory) ||
             !CreateCommands() ||
             !CreateSynchronization()) {
             Logger::Error("Vulkan renderer resource creation failed.");
@@ -962,7 +1055,7 @@ struct VulkanRenderer::Impl {
         return true;
     }
 
-    bool Draw(float delta_time)
+    bool Draw(float delta_time, Window& window)
     {
         if (!initialized) {
             return false;
@@ -984,12 +1077,33 @@ struct VulkanRenderer::Impl {
             return false;
         }
 
-        rotation += std::max(delta_time, 0.0f) * 0.9f;
+        const float dt = std::clamp(delta_time, 0.0f, 0.05f);
+        rotation += dt * 0.9f;
+
+        constexpr float mouse_sensitivity = 0.0025f;
+        camera_yaw += window.ConsumeMouseDeltaX() * mouse_sensitivity;
+        camera_pitch -= window.ConsumeMouseDeltaY() * mouse_sensitivity;
+        camera_pitch = std::clamp(camera_pitch, -1.50f, 1.50f);
+        const float move_speed = 5.0f * dt;
+        const std::array<float, 3> horizontal_forward{
+            std::sin(camera_yaw), 0.0f, -std::cos(camera_yaw)};
+        const std::array<float, 3> right{
+            std::cos(camera_yaw), 0.0f, std::sin(camera_yaw)};
+        if (window.IsKeyDown('w')) for (int i=0;i<3;++i) camera_position[i] += horizontal_forward[i]*move_speed;
+        if (window.IsKeyDown('s')) for (int i=0;i<3;++i) camera_position[i] -= horizontal_forward[i]*move_speed;
+        if (window.IsKeyDown('d')) for (int i=0;i<3;++i) camera_position[i] += right[i]*move_speed;
+        if (window.IsKeyDown('a')) for (int i=0;i<3;++i) camera_position[i] -= right[i]*move_speed;
+        if (window.IsKeyDown(' ')) camera_position[1] += move_speed;
+        if (window.IsKeyDown('x')) camera_position[1] -= move_speed;
         const Mat4 model = Multiply(RotationY(rotation), RotationX(rotation * 0.63f));
-        const Mat4 view = Translation(0.0f, 0.0f, -5.0f);
+        const std::array<float, 3> direction{
+            std::cos(camera_pitch) * std::sin(camera_yaw),
+            std::sin(camera_pitch),
+            -std::cos(camera_pitch) * std::cos(camera_yaw)};
+        const Mat4 view = LookAt(camera_position, direction);
         const Mat4 projection = Perspective(
             static_cast<float>(extent.width) /
-            static_cast<float>(std::max(extent.height, 1u)));
+            static_cast<float>(std::max(extent.height, 1u)), field_of_view);
         const Mat4 transform = Multiply(projection, Multiply(view, model));
 
         VkCommandBuffer command = command_buffers[image_index];
@@ -1019,12 +1133,17 @@ struct VulkanRenderer::Impl {
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(command, 0, 1, &vertex_buffer, &offset);
         vkCmdBindIndexBuffer(command, index_buffer, 0, VK_INDEX_TYPE_UINT16);
+        const Mat4 grid_transform = Multiply(projection, view);
+        vkCmdPushConstants(
+            command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
+            0, sizeof(Mat4), &grid_transform);
+        vkCmdDrawIndexed(command, grid_index_count, 1,
+                         grid_first_index, 0, 0);
         vkCmdPushConstants(
             command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
             0, sizeof(Mat4), &transform);
-        vkCmdDrawIndexed(
-            command, static_cast<std::uint32_t>(CubeIndices.size()),
-            1, 0, 0, 0);
+        vkCmdDrawIndexed(command, static_cast<std::uint32_t>(CubeIndices.size()),
+                         1, 0, 0, 0);
         vkCmdEndRenderPass(command);
 
         if (vkEndCommandBuffer(command) != VK_SUCCESS) {
@@ -1108,6 +1227,7 @@ struct VulkanRenderer::Impl {
 
         instance = VK_NULL_HANDLE;
         surface = VK_NULL_HANDLE;
+        window = nullptr;
         physical_device = VK_NULL_HANDLE;
         device = VK_NULL_HANDLE;
         initialized = false;
@@ -1134,7 +1254,17 @@ bool VulkanRenderer::Initialize(Window& window)
 
 bool VulkanRenderer::DrawFrame(float delta_time)
 {
-    return impl_->Draw(delta_time);
+    return impl_->window != nullptr && impl_->Draw(delta_time, *impl_->window);
+}
+
+void VulkanRenderer::SetFieldOfView(float degrees) noexcept
+{
+    if (impl_) impl_->field_of_view = std::clamp(degrees, 30.0f, 110.0f);
+}
+
+float VulkanRenderer::GetFieldOfView() const noexcept
+{
+    return impl_ ? impl_->field_of_view : 75.0f;
 }
 
 void VulkanRenderer::Shutdown()
