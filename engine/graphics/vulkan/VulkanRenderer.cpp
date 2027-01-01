@@ -1985,13 +1985,13 @@ struct VulkanRenderer::Impl {
             flight_mode = !flight_mode;
             vertical_velocity = 0.0f;
             Logger::Info(flight_mode
-                ? "Flight mode enabled. WASD moves, Space rises, C descends."
+                ? "Flight mode enabled. WASD moves, Space rises, X descends, E boosts."
                 : "Flight mode disabled. Gravity and ground movement restored.");
         }
         flight_toggle_was_down = flight_key_down;
 
         const float base_speed = camera_config.movement_speed *
-                                 (window.IsKeyDown(' ') && flight_mode ? 5.0f : 1.0f);
+                                 (window.IsKeyDown('e') && flight_mode ? 5.0f : 1.0f);
         const float move_speed = base_speed * dt;
         const std::array<float, 3> horizontal_forward{
             std::sin(camera_yaw), 0.0f, -std::cos(camera_yaw)};
@@ -2023,7 +2023,7 @@ struct VulkanRenderer::Impl {
             camera_position[2] += right[2] * move_x * move_speed +
                                   look_forward[2] * move_y * move_speed;
             if (window.IsKeyDown(' ')) camera_position[1] += 18.0f * dt;
-            if (window.IsKeyDown('c')) camera_position[1] -= 18.0f * dt;
+            if (window.IsKeyDown('x')) camera_position[1] -= 18.0f * dt;
             vertical_velocity = 0.0f;
         } else {
             camera_position[0] += right[0] * move_x * move_speed +
