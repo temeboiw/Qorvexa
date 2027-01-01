@@ -1456,7 +1456,8 @@ struct VulkanRenderer::Impl {
         // one connected spring network instead of isolated animated pieces.
         std::unordered_set<std::uint64_t> spring_keys;
         spring_keys.reserve(indices.size());
-        auto add_wind_spring = [&](std::uint32_t a, std::uint32_t b) {
+        auto add_wind_spring = [&](std::uint32_t a, std::uint32_t b,
+                                    float stiffness = 0.88f) {
             if (a == UINT32_MAX || b == UINT32_MAX || a == b) {
                 return;
             }
@@ -1474,7 +1475,7 @@ struct VulkanRenderer::Impl {
             const float dz = pb[2] - pa[2];
             const float length = std::sqrt(dx*dx + dy*dy + dz*dz);
             if (length > 0.0001f) {
-                wind_springs.push_back({low, high, length, 0.88f});
+                wind_springs.push_back({low, high, length, stiffness});
             }
         };
         for (std::size_t i = world_first_index;
@@ -1516,6 +1517,94 @@ struct VulkanRenderer::Impl {
             }
             if (nearest != UINT32_MAX) {
                 add_wind_spring(i, nearest);
+            }
+        }
+
+        // Connect every disconnected piece of each palm to its physical
+        // support. Triangle-list foliage and coconut meshes have duplicated
+        // vertices, so edge welding alone leaves many separate components.
+        // Each component is attached at its closest point to the anchored
+        // trunk/canopy component of the same tree.
+        {
+            const std::size_t node_count = wind_nodes.size();
+            std::vector<std::uint32_t> parent(node_count);
+            std::vector<std::uint8_t> rank(node_count, 0);
+            for (std::uint32_t i = 0; i < node_count; ++i) parent[i] = i;
+
+            auto find_root = [&](std::uint32_t value) {
+                std::uint32_t root = value;
+                while (parent[root] != root) root = parent[root];
+                while (parent[value] != value) {
+                    const std::uint32_t next = parent[value];
+                    parent[value] = root;
+                    value = next;
+                }
+                return root;
+            };
+            auto unite = [&](std::uint32_t a, std::uint32_t b) {
+                a = find_root(a);
+                b = find_root(b);
+                if (a == b) return;
+                if (rank[a] < rank[b]) std::swap(a, b);
+                parent[b] = a;
+                if (rank[a] == rank[b]) ++rank[a];
+            };
+
+            for (const WindSpring& spring : wind_springs) {
+                unite(spring.a, spring.b);
+            }
+
+            std::unordered_map<std::string, std::vector<std::uint32_t>> trees;
+            for (std::uint32_t i = 0; i < node_count; ++i) {
+                trees[std::to_string(wind_nodes[i].tree_phase)].push_back(i);
+            }
+
+            for (const auto& tree_entry : trees) {
+                const auto& tree_nodes = tree_entry.second;
+                std::unordered_map<std::uint32_t, std::vector<std::uint32_t>> components;
+                std::uint32_t anchored_component = UINT32_MAX;
+
+                for (std::uint32_t node_index : tree_nodes) {
+                    const std::uint32_t root = find_root(node_index);
+                    components[root].push_back(node_index);
+                    if (wind_nodes[node_index].anchored) {
+                        anchored_component = root;
+                    }
+                }
+                if (anchored_component == UINT32_MAX) continue;
+
+                const auto support_it = components.find(anchored_component);
+                if (support_it == components.end()) continue;
+                const std::vector<std::uint32_t>& support = support_it->second;
+
+                for (const auto& component_entry : components) {
+                    if (component_entry.first == anchored_component) continue;
+                    const auto& piece = component_entry.second;
+                    float best_distance_squared = 1.0e30f;
+                    std::uint32_t best_piece = UINT32_MAX;
+                    std::uint32_t best_support = UINT32_MAX;
+
+                    for (std::uint32_t piece_index : piece) {
+                        const auto& p = wind_nodes[piece_index].position;
+                        for (std::uint32_t support_index : support) {
+                            const auto& q = wind_nodes[support_index].position;
+                            const float dx = p[0] - q[0];
+                            const float dy = p[1] - q[1];
+                            const float dz = p[2] - q[2];
+                            const float distance_squared = dx*dx + dy*dy + dz*dz;
+                            if (distance_squared < best_distance_squared) {
+                                best_distance_squared = distance_squared;
+                                best_piece = piece_index;
+                                best_support = support_index;
+                            }
+                        }
+                    }
+
+                    if (best_piece != UINT32_MAX && best_distance_squared < 4.0f) {
+                        add_wind_spring(best_piece, best_support, 0.72f);
+                        unite(best_piece, best_support);
+                    }
+                }
             }
         }
 
@@ -1595,7 +1684,7 @@ struct VulkanRenderer::Impl {
                 // acceleration is integrated into each shared mass node.
                 const float drag = 0.5f * 1.225f *
                     drag_coefficient * exposed_area *
-                    wind_speed * wind_speed;
+                    wind_speed * wind_speed * 0.24f;
                 const float direction_variation =
                     0.10f * std::sin(simulation_time * 0.61f +
                                      node.tree_phase * 2.1f);
