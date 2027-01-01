@@ -340,6 +340,8 @@ struct VulkanRenderer::Impl {
     std::uint32_t joystick_base_index_count = 0;
     std::uint32_t joystick_thumb_first_index = 0;
     std::uint32_t joystick_thumb_index_count = 0;
+    std::array<std::uint32_t,4> flight_button_first{};
+    std::array<std::uint32_t,4> flight_button_count{};
     CameraConfig camera_config{};
     Window* window = nullptr;
     bool initialized = false;
@@ -1517,6 +1519,16 @@ struct VulkanRenderer::Impl {
                        joystick_base_first_index, joystick_base_index_count);
         add_hud_circle(0.0f, 0.0f, 0.065f, {0.35f,0.72f,0.78f},
                        joystick_thumb_first_index, joystick_thumb_index_count);
+        // Mobile flight controls: distinct circular touch targets on the
+        // lower-right side, away from the right-side look-drag region.
+        add_hud_circle(0.82f, 0.02f, 0.075f, {0.20f,0.62f,0.92f},
+                       flight_button_first[0],flight_button_count[0]);
+        add_hud_circle(0.82f, -0.43f, 0.075f, {0.18f,0.78f,0.43f},
+                       flight_button_first[1],flight_button_count[1]);
+        add_hud_circle(0.82f, -0.78f, 0.075f, {0.90f,0.40f,0.16f},
+                       flight_button_first[2],flight_button_count[2]);
+        add_hud_circle(0.57f, -0.78f, 0.075f, {0.78f,0.68f,0.18f},
+                       flight_button_first[3],flight_button_count[3]);
 
         std::vector<std::array<float, 3>> normal_accum(vertices.size(), {0.0f, 0.0f, 0.0f});
         for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
@@ -1981,7 +1993,8 @@ struct VulkanRenderer::Impl {
         const float pitch_limit = std::clamp(camera_config.pitch_limit_degrees, 30.0f, 89.0f) * pi / 180.0f;
         camera_pitch = std::clamp(camera_pitch, -pitch_limit, pitch_limit);
         const bool flight_key_down = window.IsKeyDown('f');
-        if (flight_key_down && !flight_toggle_was_down) {
+        const bool flight_touch_pressed = window.IsTouchFlightPressed();
+        if ((flight_key_down && !flight_toggle_was_down) || flight_touch_pressed) {
             flight_mode = !flight_mode;
             vertical_velocity = 0.0f;
             Logger::Info(flight_mode
@@ -1991,7 +2004,8 @@ struct VulkanRenderer::Impl {
         flight_toggle_was_down = flight_key_down;
 
         const float base_speed = camera_config.movement_speed *
-                                 (window.IsKeyDown('e') && flight_mode ? 5.0f : 1.0f);
+                                 ((window.IsKeyDown('e') || window.IsTouchBoostDown()) && flight_mode
+                                      ? 5.0f : 1.0f);
         const float move_speed = base_speed * dt;
         const std::array<float, 3> horizontal_forward{
             std::sin(camera_yaw), 0.0f, -std::cos(camera_yaw)};
@@ -2022,8 +2036,10 @@ struct VulkanRenderer::Impl {
                                   look_forward[1] * move_y * move_speed;
             camera_position[2] += right[2] * move_x * move_speed +
                                   look_forward[2] * move_y * move_speed;
-            if (window.IsKeyDown(' ')) camera_position[1] += 18.0f * dt;
-            if (window.IsKeyDown('x')) camera_position[1] -= 18.0f * dt;
+            if (window.IsKeyDown(' ') || window.IsTouchRiseDown())
+                camera_position[1] += 18.0f * dt;
+            if (window.IsKeyDown('x') || window.IsTouchDescendDown())
+                camera_position[1] -= 18.0f * dt;
             vertical_velocity = 0.0f;
         } else {
             camera_position[0] += right[0] * move_x * move_speed +
@@ -2190,6 +2206,19 @@ struct VulkanRenderer::Impl {
                            0, sizeof(PushConstants), &thumb_push);
         vkCmdDrawIndexed(command, joystick_thumb_index_count, 1,
                          joystick_thumb_first_index, 0, 0);
+        for(std::size_t button=0;button<flight_button_first.size();++button) {
+            const Mat4 button_transform=Identity();
+            const PushConstants button_push{
+                button_transform,
+                {camera_position[0],camera_position[1],
+                 camera_position[2],elapsed_time}
+            };
+            vkCmdPushConstants(command,pipeline_layout,
+                VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
+                0,sizeof(PushConstants),&button_push);
+            vkCmdDrawIndexed(command,flight_button_count[button],1,
+                             flight_button_first[button],0,0);
+        }
         vkCmdEndRenderPass(command);
 
         if (vkEndCommandBuffer(command) != VK_SUCCESS) {
