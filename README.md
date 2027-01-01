@@ -399,3 +399,12 @@ The renderer still uses a fixed solar direction and an exposure-normalized light
 - The Sun remains a directional solar light source. Its apparent disc is derived from the real solar radius (696,340 km) and Earth–Sun distance (149,597,870.7 km); the atmospheric aureole is scattering, not a textured Sun image.
 
 This is a procedural planetary-scale game world, not a full astronomical simulator. The seven landmasses are generated from spherical procedural shapes; they are not geologically simulated or based on real-world continent maps. The local 124 km Finnish terrain is still the detailed near-field play area, while the global sphere provides the correct curved planetary silhouette and island layout from space.
+
+
+## Graphics V14 — Orbital planet and cloud visibility correction
+
+- Fixed the orbital cloud-shell ray interval: cameras above the cloud deck now integrate the near-side cloud layer rather than accidentally starting at the far-side exit of the shell.
+- The near-field volumetric cloud raymarch remains curved around the 6,371 km planet and uses the 1.8–4.4 km cloud altitude band.
+- Reduced global cloud opacity and strengthened ocean/land colour separation so the seven continental landmasses remain visible beneath broken cloud cover.
+- The orbital planet remains a far-distance background LOD; local terrain continues to provide close-up detail.
+
