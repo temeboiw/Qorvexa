@@ -93,6 +93,12 @@ void main() {
     mat4 instanceTransform = mat4(inInstance0,inInstance1,inInstance2,inInstance3);
     vec4 instancePosition = instanceTransform * vec4(animatedPosition,1.0);
     gl_Position = pushData.transform * instancePosition;
+    // The camera-following sky dome is background-only. Pin it to the far
+    // depth plane so it cannot write a nearer depth value and hide city
+    // buildings or world chunks that are farther than the dome radius.
+    if (isSkyVertex) {
+        gl_Position.z = gl_Position.w * 0.99999;
+    }
     albedo = inColor * inInstanceColor.rgb;
     worldPosition = isSkyVertex ? inPosition : instancePosition.xyz;
     worldNormal = normalize(mat3(instanceTransform) * inNormal);
