@@ -43,6 +43,10 @@ struct Window::LinuxData {
     float touch_y = 0.0f;
     float touch_move_x = 0.0f;
     float touch_move_y = 0.0f;
+    bool touch_rise = false;
+    bool touch_descend = false;
+    bool touch_boost = false;
+    bool touch_flight_pressed = false;
 };
 #endif
 
@@ -325,6 +329,29 @@ void Window::PollEvents()
                 linux_->keys[static_cast<std::size_t>(key)] = false;
             }
         } else if (event.type == ButtonPress && !linux_->mouse_captured) {
+            const float tx=static_cast<float>(event.xbutton.x);
+            const float ty=static_cast<float>(event.xbutton.y);
+            const float nx=tx/static_cast<float>(std::max(1u,width_));
+            const float ny=ty/static_cast<float>(std::max(1u,height_));
+            const bool control_column=nx>0.70f && ny>0.43f;
+            if(control_column) {
+                if(ny<0.61f) linux_->touch_flight_pressed=true;
+                else if(ny<0.75f) linux_->touch_rise=true;
+                else linux_->touch_descend=true;
+                linux_->touch_active=false;
+                linux_->touch_look_mode=false;
+                linux_->touch_boost=(nx<0.86f && ny>0.77f);
+                if(nx<0.86f && ny>0.77f) {
+                    linux_->touch_descend=false;
+                }
+                continue;
+            }
+            if(nx>0.48f && nx<0.68f && ny>0.77f) {
+                linux_->touch_boost=true;
+                linux_->touch_active=false;
+                linux_->touch_look_mode=false;
+                continue;
+            }
             linux_->touch_active = true;
             linux_->touch_look_mode = event.xbutton.x >= static_cast<int>(width_ / 2);
             linux_->touch_origin_x = static_cast<float>(event.xbutton.x);
@@ -337,6 +364,9 @@ void Window::PollEvents()
             linux_->touch_active = false;
             linux_->touch_move_x = 0.0f;
             linux_->touch_move_y = 0.0f;
+            linux_->touch_rise = false;
+            linux_->touch_descend = false;
+            linux_->touch_boost = false;
         } else if (event.type == MotionNotify && linux_->touch_active && !linux_->mouse_captured) {
             const float x = static_cast<float>(event.xmotion.x);
             const float y = static_cast<float>(event.xmotion.y);
@@ -371,7 +401,7 @@ void Window::PollEvents()
     XQueryKeymap(linux_->display, keymap);
     const std::array<std::pair<char, KeySym>, 6> bindings{{
         {'w', XK_w}, {'a', XK_a}, {'s', XK_s}, {'d', XK_d},
-        {' ', XK_space}, {'x', XK_x}
+        {' ', XK_space}, {'x', XK_x}, {'e', XK_e}, {'f', XK_f}
     }};
     for (const auto& [character, symbol] : bindings) {
         const KeyCode code = XKeysymToKeycode(linux_->display, symbol);
@@ -531,6 +561,8 @@ bool Window::IsKeyDown(char key) const noexcept
         case 'd': symbol = XK_d; break;
         case ' ': symbol = XK_space; break;
         case 'x': symbol = XK_x; break;
+        case 'e': symbol = XK_e; break;
+        case 'f': symbol = XK_f; break;
         default: return false;
     }
     return symbol < linux_->keys.size() &&
@@ -583,6 +615,45 @@ float Window::GetTouchMoveY() const noexcept
     return linux_ != nullptr ? linux_->touch_move_y : 0.0f;
 #else
     return 0.0f;
+#endif
+}
+
+bool Window::IsTouchRiseDown() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr && linux_->touch_rise;
+#else
+    return false;
+#endif
+}
+
+bool Window::IsTouchDescendDown() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr && linux_->touch_descend;
+#else
+    return false;
+#endif
+}
+
+bool Window::IsTouchBoostDown() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr && linux_->touch_boost;
+#else
+    return false;
+#endif
+}
+
+bool Window::IsTouchFlightPressed() const noexcept
+{
+#ifdef __linux__
+    if(linux_==nullptr) return false;
+    const bool pressed=linux_->touch_flight_pressed;
+    linux_->touch_flight_pressed=false;
+    return pressed;
+#else
+    return false;
 #endif
 }
 
