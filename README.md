@@ -452,3 +452,15 @@ This is a procedural planetary-scale game world, not a full astronomical simulat
 - Reduced atmospheric fog density so distant terrain is not hidden as quickly.
 
 These are rendering-distance and visual-density changes; actual frame rate depends on the device, driver and scene.
+
+
+## Graphics V20 — Open-world Leonida direction
+
+- Removed the orbital planet, deep-space star field, Milky Way and altitude-based space transition from the active sky shader. Qorvexa is now focused on a surface-scale open-world game.
+- Kept the Sun as a directional distant light with its apparent angular radius calculated from the real solar radius (696,340 km) and mean Earth–Sun distance (149,597,870.7 km). A literal 1 AU mesh is not used because it adds no useful local parallax and causes precision problems.
+- Expanded the procedural island from 124 km to 200 km across, with the ocean plane extended around it.
+- Added three Leonida-inspired city regions with distinct downtown skylines, mid-rise districts and lower buildings. Streets remain open between procedural building lots.
+- Set the camera far plane to 12 km and tightened terrain LOD thresholds to 0.7/2/5 km for the mobile-focused local view.
+- Preserved the reduced local volumetric cloud density and bounded cloud raymarch.
+
+The city architecture is a procedural blockout, not finished GTA-quality assets: no detailed windows, interiors, roads/traffic systems, pedestrians or missions are claimed by this milestone. Terrain sectors retain distance LOD and frustum culling; city buildings are currently submitted as a combined world mesh and need spatial chunk culling as the next optimization.
