@@ -570,3 +570,13 @@ GPU texture residency or visible textured materials.
 - Architecture references include Coral Gables Mediterranean Revival homes, Little Havana Spanish-style ranch houses and Miami's historic bungalow/vernacular forms. The design is an original procedural interpretation, not a copied building or imported 3D asset.
 
 The generated houses are a low-poly architectural foundation. Accurate parcel footprints, building permits, full street-address matching, interior layouts, detailed barrel-tile geometry and city-wide Google Maps reconstruction are not claimed.
+
+
+## Road junctions and vehicle lanes
+
+- Curved road splines are sampled into continuous overlapping road strips, with rounded end caps to eliminate visible open-end pinholes.
+- Road spline intersections are detected geometrically and receive rounded asphalt junction aprons.
+- Each road has two directional lane-centre paths, a nominal 3.25 m lane width, lane tangent and a road identifier.
+- Generated road surfaces include broken yellow centre markings and continuous pale edge markings.
+- VulkanRenderer::GetRoadLaneSegments() exposes generated lane segments in world coordinates, including endpoints, forward tangent, width, direction, road ID and speed limit (metres/second). This is navigation data for future vehicle AI; it does not yet spawn cars or implement traffic behaviour.
+- Junction geometry is generated from actual spline crossings rather than a fixed grid of decorative patches.
