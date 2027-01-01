@@ -424,3 +424,11 @@ This is a procedural planetary-scale game world, not a full astronomical simulat
 - Increased the coverage of the local volumetric cloud field substantially, producing a much fuller sky with fewer large clear gaps.
 - Increased cloud optical density so overlapping cloud masses read as a deep, layered cloudscape.
 - Increased orbital cloud coverage and opacity while retaining enough breaks to reveal the continents and oceans beneath.
+
+
+## Graphics V17 — Orbital cloud systems and Mali optimization
+
+- Reworked orbital cloud coverage into broad, dense spherical storm systems with large coherent structures and visible darker cloud regions.
+- Reduced orbital shader noise evaluations substantially: shared coastline perturbation, dot-product continent boundaries, and a two-sample global cloud field replace repeated per-continent and multi-warp calculations.
+- Kept the local volumetric cloud deck separate from the orbital cloud layer.
+- This is a shader workload reduction, not a measured FPS guarantee; performance still needs to be checked on the target Mali-G68 device.
