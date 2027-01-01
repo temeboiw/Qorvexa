@@ -381,7 +381,7 @@ void Window::Present()
         40,
         125,
         subtitle,
-        31);
+        30);
 
     XFlush(linux_->display);
 #elif defined(_WIN32)
