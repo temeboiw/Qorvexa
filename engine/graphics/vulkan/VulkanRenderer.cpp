@@ -259,7 +259,6 @@ struct VulkanRenderer::Impl {
     float camera_yaw = 0.0f;
     float camera_pitch = -0.22f;
     float vertical_velocity = 0.0f;
-    bool camera_grounded = true;
     std::uint32_t world_first_index = 0;
     std::uint32_t world_index_count = 0;
     std::uint32_t joystick_base_first_index = 0;
@@ -1281,20 +1280,19 @@ struct VulkanRenderer::Impl {
         constexpr float gravity = 18.0f;
         const float ground_eye_height = terrain_height + eye_height;
         if (camera_position[1] > ground_eye_height + 0.015f) {
-            camera_grounded = false;
             vertical_velocity -= gravity*dt;
             camera_position[1] += vertical_velocity*dt;
         } else {
             camera_position[1] = ground_eye_height;
             vertical_velocity = 0.0f;
-            camera_grounded = true;
         }
         if (camera_position[1] < -7.0f) {
             camera_position = {0.0f, 1.72f, 10.0f};
             vertical_velocity = 0.0f;
-            camera_grounded = true;
         }
-        const Mat4 model = Multiply(RotationY(rotation), RotationX(rotation * 0.63f));
+        const Mat4 model = Multiply(
+            Translation(0.0f, 2.6f, 0.0f),
+            Multiply(RotationY(rotation), RotationX(rotation * 0.63f)));
         const std::array<float, 3> direction{
             std::cos(camera_pitch) * std::sin(camera_yaw),
             std::sin(camera_pitch),
