@@ -87,27 +87,25 @@ float volumetricCloudDensity(vec3 planetPositionKm, float time) {
         altitudeKm,
         planetPositionKm.z + time * 0.0031
     );
-    // Large, slowly varying billows are warped by smaller turbulent
-    // structures. This avoids the repeated square-cell look of a single
-    // thresholded noise octave and produces rounded cloud masses.
+    // Two-octave domain shaping keeps broad billows and smaller cloud
+    // structure while avoiding six expensive 3D-noise evaluations per sample.
     vec3 p = localPosition * vec3(0.115, 0.42, 0.115);
     vec3 warp = vec3(
-        noise3(p * 0.42 + vec3(13.1, 2.7, 8.4)),
-        noise3(p * 0.42 + vec3(4.8, 17.2, 21.6)),
-        noise3(p * 0.42 + vec3(25.3, 9.1, 3.7))
+        sin(p.z * 0.37 + 1.3),
+        sin(p.x * 0.41 + 2.1),
+        sin((p.x + p.z) * 0.29 + 0.7)
     ) - 0.5;
-    p += warp * 1.65;
+    p += warp * 0.95;
 
     float broad = noise3(p + vec3(11.7, 3.1, 27.4));
-    float medium = noise3(p * 2.05 + vec3(4.2, 19.3, 8.6));
-    float fine = noise3(p * 4.15 + vec3(18.4, 5.6, 31.2));
-    float shapeField = broad * 0.66 + medium * 0.25 + fine * 0.09;
+    float detail = noise3(p * 2.15 + vec3(4.2, 19.3, 8.6));
+    float shapeField = broad * 0.76 + detail * 0.24;
 
-    // Soft cloud boundaries with a broken, cauliflower-like erosion edge.
+    // Soft cloud boundaries retain broken, rounded billow edges.
     float threshold = mix(0.605, 0.690, layerHeight);
     float cloudShape = smoothstep(threshold - 0.075, threshold + 0.075,
                                   shapeField);
-    float edgeErosion = smoothstep(0.30, 0.78, fine);
+    float edgeErosion = smoothstep(0.28, 0.78, detail);
     cloudShape *= mix(0.78, 1.0, edgeErosion);
 
     float verticalShape =
@@ -189,10 +187,11 @@ vec3 renderVolumetricClouds(
         return backgroundSky;
     }
 
-    // Use more samples for shallow rays, whose curved-shell path is longer.
-    // Overhead views stay cheaper; horizon clouds retain enough depth samples.
+    // A compact mobile march: the two-octave density field needs fewer
+    // samples than the previous six-noise version. Shallow rays still get
+    // more samples than overhead rays, with a strict upper bound.
     int marchSteps = int(clamp(
-        ceil((marchEnd - marchStart) / 1.35), 12.0, 24.0
+        ceil((marchEnd - marchStart) / 2.1), 8.0, 14.0
     ));
     float stepLength = (marchEnd - marchStart) / float(marchSteps);
     float transmittance = 1.0;
