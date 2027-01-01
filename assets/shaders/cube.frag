@@ -377,64 +377,42 @@ vec3 atmosphericSky(vec3 direction) {
     // at real-world low/mid cloud altitudes instead of painted on the dome.
     sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
 
-    // The Sun is part of the sky itself, not a nearby sphere inside the
-    // atmosphere dome. Its angular size matches the real solar disc (~0.53 deg).
-    const float solarAngularRadius = 0.00465;
-    const float solarEdgeSoftness = 0.00055;
+    // Astronomical solar scale. The local world is measured in metres,
+    // while these constants preserve the real Sun/Earth system in kilometres.
+    const float SOLAR_RADIUS_KM = 696340.0;
+    const float EARTH_ORBIT_DISTANCE_KM = 149597870.7;
+    const float solarAngularRadius =
+        atan(SOLAR_RADIUS_KM, EARTH_ORBIT_DISTANCE_KM);
+    const float solarEdgeSoftness = 0.000035;
     float solarDisc = smoothstep(
         cos(solarAngularRadius + solarEdgeSoftness),
         cos(max(solarAngularRadius - solarEdgeSoftness, 0.0)),
         cosineSun
     );
-
-    // Procedural photosphere: fine granulation, broader convection patterns,
-    // subtle mottling and limb darkening create an image-like solar surface.
-    float granulation = noise3(direction * 10500.0) * 0.68
-                      + noise3(direction * 21500.0) * 0.32;
-    float convection = noise3(direction * 1850.0);
-    float mottling = noise3(direction * 620.0);
     float solarRadius = clamp(angularSun / solarAngularRadius, 0.0, 1.0);
-    float limbDarkening = 0.76 + 0.24 *
-        pow(max(1.0 - solarRadius * solarRadius, 0.0), 0.42);
-    float granuleBrightness = 0.82 + granulation * 0.34;
-    float convectionTint = smoothstep(0.28, 0.72, convection);
-    vec3 solarColor = mix(
-        vec3(1.0, 0.31, 0.055),
-        vec3(1.0, 0.94, 0.70),
-        smoothstep(0.30, 0.72, granulation)
-    );
-    solarColor *= granuleBrightness * (0.94 + mottling * 0.10);
-    solarColor = mix(solarColor, solarColor * vec3(1.0, 0.78, 0.56),
-                     convectionTint * 0.16);
-    solarColor *= limbDarkening;
-    sky = mix(sky, solarColor * 3.2, solarDisc);
 
-    // Directional atmospheric rays and a restrained aureole remain outside
-    // the photosphere, so the disc reads as a distant celestial object.
-    vec3 referenceUp = abs(SUN_DIRECTION.y) < 0.94
-        ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0);
-    vec3 tangent = normalize(cross(SUN_DIRECTION, referenceUp));
-    vec3 bitangent = normalize(cross(SUN_DIRECTION, tangent));
-    float radialAngle = atan(dot(direction,bitangent),dot(direction,tangent));
-    float rayPattern = pow(abs(sin(radialAngle*34.0 +
-                                  sin(radialAngle*7.0)*1.8)), 13.0);
-    float rayEnvelope = exp(-angularSun*2.5) *
-                        (1.0-smoothstep(0.025,0.34,angularSun));
-    float sunRays = rayPattern * rayEnvelope * (0.035 + 0.10*(1.0-elevation));
-    sky += vec3(1.0,0.78,0.49) * sunRays;
+    // The photosphere is intentionally not painted with procedural texture:
+    // this is a distant, unresolved stellar disc. Limb darkening gives its
+    // edge a restrained falloff; the disc is nearly neutral white in space.
+    float limbDarkening = 0.72 + 0.28 *
+        pow(max(1.0 - solarRadius * solarRadius, 0.0), 0.45);
+    vec3 solarRadiance = vec3(1.0, 0.965, 0.89) * (4.0 * limbDarkening);
 
-    float innerGlow = exp(-angularSun*28.0);
-    float outerGlow = exp(-angularSun*5.0);
-    sky += vec3(1.0,0.72,0.40) * (innerGlow*0.12 + outerGlow*0.045);
-
-    // Atmospheric scattering fades with altitude. By the Karman-line
-    // region the sky is black and stars and the Milky Way become visible.
+    // Atmospheric scattering fades with altitude. Space is a true dark
+    // background; the same distant Sun remains visible in front of it.
     float altitudeMetres = max(pushData.cameraTime.y, 0.0);
     float spaceBlend = smoothstep(12000.0, 85000.0, altitudeMetres);
     vec3 space = deepSpaceSky(direction);
     float aboveHorizon = smoothstep(-0.035, 0.12, direction.y);
     space *= aboveHorizon;
     sky = mix(sky, space, spaceBlend);
+
+    // A compact atmospheric aureole is scattering, not a fake solar texture.
+    // It naturally vanishes with the atmosphere while the stellar disc stays.
+    float atmosphericGlow = exp(-angularSun * 18.0) *
+                            (1.0 - spaceBlend);
+    sky += vec3(1.0, 0.72, 0.43) * atmosphericGlow * 0.075;
+    sky += solarRadiance * solarDisc;
 
     return sky;
 }
@@ -475,8 +453,12 @@ void main() {
     vec3 spec = (D*G*F) /
         max(4.0*max(dot(N,V),0.0)*max(dot(N,L),0.0),0.0001);
     vec3 kd = (vec3(1.0)-F)*(1.0-metal);
+    // Directional sunlight uses a stable, exposure-normalized solar irradiance.
+    // SUN_DIRECTION is the apparent direction from the local planet surface;
+    // the real 1 AU distance is represented by the solar angular diameter.
+    const vec3 solarIrradiance = vec3(4.0, 3.86, 3.58);
     vec3 direct = (kd*base/PI+spec) *
-        vec3(3.2,2.95,2.55) * max(dot(N,L),0.0);
+        solarIrradiance * max(dot(N,L),0.0);
 
     float skyFill = mix(0.22,0.42,clamp(N.y*0.5+0.5,0.0,1.0));
     vec3 ambient = base*vec3(0.22,0.34,0.48)*skyFill;
