@@ -1654,8 +1654,12 @@ struct VulkanRenderer::Impl {
                         const float sign=direction==0?1.0f:-1.0f;
                         const float lane_offset=sign*road_width*0.25f;
                         RoadLaneSegment lane{};
-                        lane.start={a[0]+nx*lane_offset,y0+0.035f,a[1]+nz*lane_offset};
-                        lane.end={b[0]+nx*lane_offset,y1+0.035f,b[1]+nz*lane_offset};
+                        const std::array<float,3> lane_a{
+                            a[0]+nx*lane_offset,y0+0.035f,a[1]+nz*lane_offset};
+                        const std::array<float,3> lane_b{
+                            b[0]+nx*lane_offset,y1+0.035f,b[1]+nz*lane_offset};
+                        lane.start=direction==0?lane_a:lane_b;
+                        lane.end=direction==0?lane_b:lane_a;
                         lane.tangent={tx*sign,0.0f,tz*sign};
                         lane.width=std::min(3.5f,road_width*0.25f);
                         lane.speed_limit_mps=city.kind==0?13.9f:16.7f;
