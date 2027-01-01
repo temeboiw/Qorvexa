@@ -260,6 +260,11 @@ struct VulkanRenderer::Impl {
     float camera_pitch = -0.22f;
     std::uint32_t grid_first_index = 0;
     std::uint32_t grid_index_count = 0;
+    std::uint32_t joystick_base_first_index = 0;
+    std::uint32_t joystick_base_index_count = 0;
+    std::uint32_t joystick_thumb_first_index = 0;
+    std::uint32_t joystick_thumb_index_count = 0;
+    CameraConfig camera_config{};
     Window* window = nullptr;
     bool initialized = false;
 
@@ -1038,6 +1043,32 @@ struct VulkanRenderer::Impl {
         }
         grid_index_count = static_cast<std::uint32_t>(indices.size()) - grid_first_index;
 
+        // Screen-space joystick base and thumb, rendered as a small HUD overlay.
+        auto add_hud_circle = [&](float center_x, float center_y, float radius,
+                                  const std::array<float, 3>& color,
+                                  std::uint32_t& first, std::uint32_t& count) {
+            first = static_cast<std::uint32_t>(indices.size());
+            const auto base = static_cast<std::uint16_t>(vertices.size());
+            vertices.push_back({{center_x, center_y, 0.0f}, {color[0],color[1],color[2]}});
+            constexpr int segments = 32;
+            for (int segment = 0; segment <= segments; ++segment) {
+                const float angle = (2.0f * 3.14159265359f * segment) / segments;
+                vertices.push_back({{center_x + std::cos(angle)*radius,
+                                     center_y + std::sin(angle)*radius, 0.0f},
+                                    {color[0],color[1],color[2]}});
+            }
+            for (int segment = 0; segment < segments; ++segment) {
+                indices.push_back(base);
+                indices.push_back(static_cast<std::uint16_t>(base+segment+1));
+                indices.push_back(static_cast<std::uint16_t>(base+segment+2));
+            }
+            count = static_cast<std::uint32_t>(indices.size()) - first;
+        };
+        add_hud_circle(-0.78f, -0.72f, 0.17f, {0.12f,0.19f,0.28f},
+                       joystick_base_first_index, joystick_base_index_count);
+        add_hud_circle(0.0f, 0.0f, 0.065f, {0.35f,0.72f,1.0f},
+                       joystick_thumb_first_index, joystick_thumb_index_count);
+
         if (!CreateBuffer(
                 vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 vertices.data(), vertex_buffer, vertex_memory) ||
@@ -1080,11 +1111,13 @@ struct VulkanRenderer::Impl {
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
         rotation += dt * 0.9f;
 
-        constexpr float mouse_sensitivity = 0.0025f;
-        camera_yaw += window.ConsumeMouseDeltaX() * mouse_sensitivity;
-        camera_pitch -= window.ConsumeMouseDeltaY() * mouse_sensitivity;
-        camera_pitch = std::clamp(camera_pitch, -1.50f, 1.50f);
-        const float move_speed = 5.0f * dt;
+        camera_yaw += window.ConsumeMouseDeltaX() * camera_config.look_sensitivity;
+        const float look_y = window.ConsumeMouseDeltaY() * camera_config.look_sensitivity;
+        camera_pitch += (camera_config.invert_y ? look_y : -look_y);
+        constexpr float pi = 3.14159265359f;
+        const float pitch_limit = std::clamp(camera_config.pitch_limit_degrees, 30.0f, 89.0f) * pi / 180.0f;
+        camera_pitch = std::clamp(camera_pitch, -pitch_limit, pitch_limit);
+        const float move_speed = camera_config.movement_speed * dt;
         const std::array<float, 3> horizontal_forward{
             std::sin(camera_yaw), 0.0f, -std::cos(camera_yaw)};
         const std::array<float, 3> right{
@@ -1155,6 +1188,21 @@ struct VulkanRenderer::Impl {
             0, sizeof(Mat4), &transform);
         vkCmdDrawIndexed(command, static_cast<std::uint32_t>(CubeIndices.size()),
                          1, 0, 0, 0);
+
+        // Joystick HUD is in clip space and therefore independent of the 3D camera.
+        Mat4 identity{};
+        identity.value[0] = identity.value[5] = identity.value[10] = identity.value[15] = 1.0f;
+        vkCmdPushConstants(command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
+                           0, sizeof(Mat4), &identity);
+        vkCmdDrawIndexed(command, joystick_base_index_count, 1,
+                         joystick_base_first_index, 0, 0);
+        const Mat4 thumb_transform = Translation(
+            -0.78f + window.GetTouchMoveX() * 0.10f,
+            -0.72f - window.GetTouchMoveY() * 0.10f, 0.0f);
+        vkCmdPushConstants(command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
+                           0, sizeof(Mat4), &thumb_transform);
+        vkCmdDrawIndexed(command, joystick_thumb_index_count, 1,
+                         joystick_thumb_first_index, 0, 0);
         vkCmdEndRenderPass(command);
 
         if (vkEndCommandBuffer(command) != VK_SUCCESS) {
@@ -1270,12 +1318,31 @@ bool VulkanRenderer::DrawFrame(float delta_time)
 
 void VulkanRenderer::SetFieldOfView(float degrees) noexcept
 {
-    if (impl_) impl_->field_of_view = std::clamp(degrees, 30.0f, 110.0f);
+    if (impl_) {
+        impl_->field_of_view = std::clamp(degrees, 30.0f, 110.0f);
+        impl_->camera_config.field_of_view_degrees = impl_->field_of_view;
+    }
 }
 
 float VulkanRenderer::GetFieldOfView() const noexcept
 {
     return impl_ ? impl_->field_of_view : 75.0f;
+}
+
+void VulkanRenderer::SetCameraConfig(const CameraConfig& config) noexcept
+{
+    if (!impl_) return;
+    impl_->camera_config = config;
+    impl_->camera_config.field_of_view_degrees = std::clamp(config.field_of_view_degrees, 30.0f, 110.0f);
+    impl_->camera_config.movement_speed = std::clamp(config.movement_speed, 0.1f, 30.0f);
+    impl_->camera_config.look_sensitivity = std::clamp(config.look_sensitivity, 0.0001f, 0.02f);
+    impl_->camera_config.pitch_limit_degrees = std::clamp(config.pitch_limit_degrees, 30.0f, 89.0f);
+    impl_->field_of_view = impl_->camera_config.field_of_view_degrees;
+}
+
+CameraConfig VulkanRenderer::GetCameraConfig() const noexcept
+{
+    return impl_ ? impl_->camera_config : CameraConfig{};
 }
 
 void VulkanRenderer::Shutdown()
