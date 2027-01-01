@@ -140,7 +140,7 @@ Mat4 RotationY(float angle)
 Mat4 Perspective(float aspect, float fov_degrees)
 {
     constexpr float near_plane = 0.1f;
-    constexpr float far_plane = 120000.0f;
+    constexpr float far_plane = 12000.0f;
     constexpr float pi = 3.14159265359f;
     const float fov = std::clamp(fov_degrees, 30.0f, 110.0f) * pi / 180.0f;
     const float scale = 1.0f / std::tan(fov * 0.5f);
@@ -1167,7 +1167,7 @@ struct VulkanRenderer::Impl {
         // A 124 km Finnish-style island. The polar grid concentrates samples
         // near the playable centre and progressively reduces detail towards
         // the horizon. World units are metres.
-        constexpr float island_radius = 62000.0f;
+        constexpr float island_radius = 100000.0f;
         constexpr int island_rings = 512;
         constexpr int island_segments = 1024;
         constexpr float pi = 3.14159265359f;
@@ -1199,10 +1199,10 @@ struct VulkanRenderer::Impl {
         // Open sea extends beyond the island coastline; the far clip plane
         // is sized for landscape-scale vistas rather than the old tiny diorama.
         const std::array<float,3> ocean_color{0.035f,0.23f,0.31f};
-        add_quad({-150000.0f,-3.0f,-150000.0f},
-                 {150000.0f,-3.0f,-150000.0f},
-                 {150000.0f,-3.0f,150000.0f},
-                 {-150000.0f,-3.0f,150000.0f},ocean_color);
+        add_quad({-220000.0f,-3.0f,-220000.0f},
+                 {220000.0f,-3.0f,-220000.0f},
+                 {220000.0f,-3.0f,220000.0f},
+                 {-220000.0f,-3.0f,220000.0f},ocean_color);
 
         const std::uint32_t island_base =
             static_cast<std::uint32_t>(vertices.size());
@@ -1320,6 +1320,72 @@ struct VulkanRenderer::Impl {
         add_lake(-14500.0f,9000.0f,3600.0f,2600.0f,4.0f);
         add_lake(20500.0f,-13500.0f,2800.0f,3900.0f,4.0f);
         add_lake(40500.0f,17500.0f,1900.0f,1500.0f,4.0f);
+
+        // Leonida-inspired urban regions: three distinct city districts.
+        // Low-poly building blocks have varied heights, footprints and facades;
+        // the gaps between lots form broad streets and avenues.
+        auto add_building = [&](float cx, float cz, float width, float depth,
+                                float height, const std::array<float,3>& colour,
+                                float variation) {
+            const float x0=cx-width*0.5f, x1=cx+width*0.5f;
+            const float z0=cz-depth*0.5f, z1=cz+depth*0.5f;
+            const float y0=terrain_height(cx,cz)+0.35f;
+            const float y1=y0+height;
+            const std::array<float,3> c0{colour[0]*0.78f,colour[1]*0.78f,colour[2]*0.78f};
+            const std::array<float,3> c1{colour[0]*0.92f,colour[1]*0.92f,colour[2]*0.92f};
+            const std::array<float,3> c2{colour[0]*1.08f,colour[1]*1.08f,colour[2]*1.08f};
+            const std::array<float,3> roof{colour[0]*0.66f,colour[1]*0.68f,colour[2]*0.72f};
+            add_quad({x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0},c0);
+            add_quad({x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0},c1);
+            add_quad({x1,y0,z1},{x0,y0,z1},{x0,y1,z1},{x1,y1,z1},c0);
+            add_quad({x0,y0,z1},{x0,y0,z0},{x0,y1,z0},{x0,y1,z1},c2);
+            add_quad({x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1},roof);
+            if(height>85.0f) {
+                const float rw=width*0.18f, rd=depth*0.18f;
+                const float rh=std::min(8.0f,height*0.055f);
+                const float rx=cx+variation*width*0.12f;
+                const float rz=cz-variation*depth*0.10f;
+                const std::array<float,3> equipment{0.24f,0.25f,0.26f};
+                add_quad({rx-rw,y1,rz-rd},{rx+rw,y1,rz-rd},{rx+rw,y1+rh,rz-rd},{rx-rw,y1+rh,rz-rd},equipment);
+                add_quad({rx+rw,y1,rz-rd},{rx+rw,y1,rz+rd},{rx+rw,y1+rh,rz+rd},{rx+rw,y1+rh,rz-rd},equipment);
+                add_quad({rx+rw,y1,rz+rd},{rx-rw,y1,rz+rd},{rx-rw,y1+rh,rz+rd},{rx+rw,y1+rh,rz+rd},equipment);
+                add_quad({rx-rw,y1,rz+rd},{rx-rw,y1,rz-rd},{rx-rw,y1+rh,rz-rd},{rx-rw,y1+rh,rz+rd},equipment);
+                add_quad({rx-rw,y1+rh,rz-rd},{rx+rw,y1+rh,rz-rd},{rx+rw,y1+rh,rz+rd},{rx-rw,y1+rh,rz+rd},equipment);
+            }
+        };
+        struct CityStyle { float x; float z; int blocks; float spacing; int kind; };
+        const CityStyle cities[] = {
+            {0.0f, 0.0f, 17, 310.0f, 0},
+            {-24500.0f, 18500.0f, 15, 285.0f, 1},
+            {31500.0f, -24500.0f, 15, 300.0f, 2}
+        };
+        for(const CityStyle& city:cities) {
+            const int half=city.blocks/2;
+            for(int gz=-half;gz<=half;++gz) {
+                for(int gx=-half;gx<=half;++gx) {
+                    const float lotX=city.x+gx*city.spacing;
+                    const float lotZ=city.z+gz*city.spacing;
+                    const float seed=std::sin((gx+31)*12.9898f+(gz-17)*78.233f+city.kind*19.19f);
+                    const float variation=seed-std::floor(seed);
+                    const float radial=std::sqrt(static_cast<float>(gx*gx+gz*gz));
+                    float height=10.0f+variation*19.0f;
+                    if(city.kind==0 && radial<4.2f) height=48.0f+variation*185.0f;
+                    else if(city.kind==1 && radial<3.0f) height=32.0f+variation*105.0f;
+                    else if(city.kind==2 && radial<2.5f) height=25.0f+variation*82.0f;
+                    else if(radial<6.0f) height+=variation*42.0f;
+                    const float width=city.spacing*(0.47f+variation*0.12f);
+                    const float depth=city.spacing*(0.48f+(1.0f-variation)*0.10f);
+                    const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
+                    const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
+                    const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
+                    const std::array<float,3> paletteD{0.40f,0.46f,0.49f};
+                    const auto& palette=city.kind==0
+                        ? (variation<0.5f?paletteB:paletteD)
+                        : (variation<0.5f?paletteA:paletteC);
+                    add_building(lotX,lotZ,width,depth,height,palette,variation);
+                }
+            }
+        }
 
         // Procedural palms: tapered, subtly curved ring-built trunks with
         // segmented bark, a crown, curved rachises and dozens of tapered leaflets.
@@ -1816,7 +1882,7 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("Qorvexa 124 km Finnish island, river, lakes, procedural terrain, palms, sky, sun, gravity, and camera ready.");
+        Logger::Info("Qorvexa Leonida-scale island, cities, river, lakes, procedural terrain, sky, distant Sun, gravity, and camera ready.");
         return true;
     }
 
@@ -2105,7 +2171,7 @@ struct VulkanRenderer::Impl {
         const float radial_distance = std::sqrt(
             camera_position[0]*camera_position[0] +
             camera_position[2]*camera_position[2]);
-        constexpr float island_edge = 62000.0f;
+        constexpr float island_edge = 100000.0f;
         const bool over_island = radial_distance < island_edge;
         const float river_center_z =
             11800.0f*std::sin(camera_position[0]/14500.0f) +
@@ -2204,9 +2270,9 @@ struct VulkanRenderer::Impl {
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
             const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-            const int lod=distance<2400.0f?0:
-                          distance<7000.0f?1:
-                          distance<18000.0f?2:3;
+            const int lod=distance<700.0f?0:
+                          distance<2000.0f?1:
+                          distance<5000.0f?2:3;
             vkCmdDrawIndexed(command,chunk.index_count[lod],1,
                              chunk.first_index[lod],0,0);
             ++visible_terrain_chunks;
