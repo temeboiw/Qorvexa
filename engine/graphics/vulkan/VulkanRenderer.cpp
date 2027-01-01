@@ -61,6 +61,34 @@ struct PushConstants {
     float camera_time[4]{};
 };
 
+bool SphereVisibleInClip(const Mat4& matrix,
+                         const std::array<float,3>& center,
+                         float radius)
+{
+    const float x=center[0], y=center[1], z=center[2];
+    const float cx=matrix.value[0]*x+matrix.value[4]*y+
+                   matrix.value[8]*z+matrix.value[12];
+    const float cy=matrix.value[1]*x+matrix.value[5]*y+
+                   matrix.value[9]*z+matrix.value[13];
+    const float cz=matrix.value[2]*x+matrix.value[6]*y+
+                   matrix.value[10]*z+matrix.value[14];
+    const float cw=matrix.value[3]*x+matrix.value[7]*y+
+                   matrix.value[11]*z+matrix.value[15];
+    const float rx=radius*std::sqrt(matrix.value[0]*matrix.value[0]+
+                                    matrix.value[4]*matrix.value[4]+
+                                    matrix.value[8]*matrix.value[8]);
+    const float ry=radius*std::sqrt(matrix.value[1]*matrix.value[1]+
+                                    matrix.value[5]*matrix.value[5]+
+                                    matrix.value[9]*matrix.value[9]);
+    const float rz=radius*std::sqrt(matrix.value[2]*matrix.value[2]+
+                                    matrix.value[6]*matrix.value[6]+
+                                    matrix.value[10]*matrix.value[10]);
+    return cw+radius>0.0f &&
+           cx+rx>=-cw && cx-rx<=cw &&
+           cy+ry>=-cw && cy-ry<=cw &&
+           cz+rz>=0.0f && cz-rz<=cw;
+}
+
 Mat4 Multiply(const Mat4& a, const Mat4& b)
 {
     Mat4 result{};
@@ -218,6 +246,13 @@ bool HasDeviceExtension(VkPhysicalDevice device, const char* requested)
 }
 
 struct VulkanRenderer::Impl {
+    struct TerrainDraw {
+        std::uint32_t first_index = 0;
+        std::uint32_t index_count = 0;
+        std::array<float,3> center{};
+        float radius = 0.0f;
+    };
+
     struct WindNode {
         std::array<float, 3> position{};
         std::array<float, 3> velocity{};
@@ -277,6 +312,8 @@ struct VulkanRenderer::Impl {
     VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
     void* vertex_mapped = nullptr;
     std::vector<Vertex> rest_vertices;
+    std::vector<TerrainDraw> terrain_draws;
+    std::uint32_t terrain_end_index = 0;
     std::vector<WindNode> wind_nodes;
     std::vector<WindSpring> wind_springs;
     std::vector<std::uint32_t> vertex_wind_node;
@@ -1174,17 +1211,51 @@ struct VulkanRenderer::Impl {
                 vertices.push_back({{x,y,z},{color[0],color[1],color[2]}});
             }
         }
-        for (int ring=0;ring<island_rings;++ring) {
-            for (int segment=0;segment<island_segments;++segment) {
-                const std::uint32_t a=island_base+ring*island_segments+segment;
-                const std::uint32_t b=island_base+ring*island_segments+
-                    (segment+1)%island_segments;
-                const std::uint32_t d=island_base+(ring+1)*island_segments+
-                    (segment+1)%island_segments;
-                const std::uint32_t e=island_base+(ring+1)*island_segments+segment;
-                indices.insert(indices.end(),{a,b,d,a,d,e});
+        // Store the terrain as independently cullable radial sectors.
+        // The polar spacing expands with distance, providing progressively
+        // coarser terrain tessellation towards the island horizon.
+        constexpr int ring_chunk=32;
+        constexpr int segment_chunk=64;
+        for(int ring_block=0;ring_block<island_rings/ring_chunk;++ring_block) {
+            for(int segment_block=0;
+                segment_block<island_segments/segment_chunk;++segment_block) {
+                const std::uint32_t first=static_cast<std::uint32_t>(indices.size());
+                const int ring_begin=ring_block*ring_chunk;
+                const int ring_end=ring_begin+ring_chunk;
+                const int segment_begin=segment_block*segment_chunk;
+                const int segment_end=segment_begin+segment_chunk;
+                for(int ring=ring_begin;ring<ring_end;++ring) {
+                    for(int segment=segment_begin;segment<segment_end;++segment) {
+                        const std::uint32_t a=island_base+ring*island_segments+segment;
+                        const std::uint32_t b=island_base+ring*island_segments+
+                            (segment+1)%island_segments;
+                        const std::uint32_t d=island_base+(ring+1)*island_segments+
+                            (segment+1)%island_segments;
+                        const std::uint32_t e=island_base+(ring+1)*island_segments+segment;
+                        indices.insert(indices.end(),{a,b,d,a,d,e});
+                    }
+                }
+                const float r0=island_radius*std::pow(
+                    static_cast<float>(ring_begin)/island_rings,1.72f);
+                const float r1=island_radius*std::pow(
+                    static_cast<float>(ring_end+1)/island_rings,1.72f);
+                const float middle_radius=(r0+r1)*0.5f;
+                const float middle_angle=2.0f*pi*
+                    (static_cast<float>(segment_begin)+segment_chunk*0.5f)/
+                    island_segments;
+                const float radial_half=(r1-r0)*0.5f;
+                const float arc_half=r1*std::sin(
+                    pi*segment_chunk/static_cast<float>(island_segments));
+                terrain_draws.push_back({
+                    first,
+                    static_cast<std::uint32_t>(indices.size())-first,
+                    {std::cos(middle_angle)*middle_radius,12.0f,
+                     std::sin(middle_angle)*middle_radius},
+                    radial_half+arc_half+100.0f
+                });
             }
         }
+        terrain_end_index=static_cast<std::uint32_t>(indices.size());
 
         // A broad, winding Finnish river follows a continuous analytic
         // centreline, so its course remains seamless across the landscape.
@@ -2009,8 +2080,22 @@ struct VulkanRenderer::Impl {
             command, pipeline_layout,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0, sizeof(PushConstants), &grid_push);
-        vkCmdDrawIndexed(command, world_index_count, 1,
-                         world_first_index, 0, 0);
+        std::uint32_t visible_terrain_chunks=0;
+        for(const TerrainDraw& chunk:terrain_draws) {
+            if(!SphereVisibleInClip(grid_transform,chunk.center,chunk.radius)) {
+                continue;
+            }
+            vkCmdDrawIndexed(command,chunk.index_count,1,
+                             chunk.first_index,0,0);
+            ++visible_terrain_chunks;
+        }
+        const std::uint32_t remaining_first=terrain_end_index;
+        const std::uint32_t world_end=world_first_index+world_index_count;
+        if(world_end>remaining_first) {
+            vkCmdDrawIndexed(command,world_end-remaining_first,1,
+                             remaining_first,0,0);
+        }
+        static_cast<void>(visible_terrain_chunks);
         const PushConstants world_push{
             transform,
             {camera_position[0], camera_position[1],
