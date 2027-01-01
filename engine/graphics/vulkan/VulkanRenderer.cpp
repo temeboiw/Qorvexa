@@ -57,28 +57,39 @@ bool SphereVisibleInClip(const Mat4& matrix,
                          const std::array<float,3>& center,
                          float radius)
 {
+    // Test the sphere against the six Vulkan clip planes. The previous
+    // centre-based clip-space extent test could reject a chunk that still
+    // overlapped the frustum, especially near wide-FOV screen edges.
+    // Plane-space sphere tests are conservative and remain stable while
+    // the camera rotates or the field of view changes.
     const float x=center[0], y=center[1], z=center[2];
-    const float cx=matrix.value[0]*x+matrix.value[4]*y+
-                   matrix.value[8]*z+matrix.value[12];
-    const float cy=matrix.value[1]*x+matrix.value[5]*y+
-                   matrix.value[9]*z+matrix.value[13];
-    const float cz=matrix.value[2]*x+matrix.value[6]*y+
-                   matrix.value[10]*z+matrix.value[14];
-    const float cw=matrix.value[3]*x+matrix.value[7]*y+
-                   matrix.value[11]*z+matrix.value[15];
-    const float rx=radius*std::sqrt(matrix.value[0]*matrix.value[0]+
-                                    matrix.value[4]*matrix.value[4]+
-                                    matrix.value[8]*matrix.value[8]);
-    const float ry=radius*std::sqrt(matrix.value[1]*matrix.value[1]+
-                                    matrix.value[5]*matrix.value[5]+
-                                    matrix.value[9]*matrix.value[9]);
-    const float rz=radius*std::sqrt(matrix.value[2]*matrix.value[2]+
-                                    matrix.value[6]*matrix.value[6]+
-                                    matrix.value[10]*matrix.value[10]);
-    return cw+radius>0.0f &&
-           cx+rx>=-cw && cx-rx<=cw &&
-           cy+ry>=-cw && cy-ry<=cw &&
-           cz+rz>=0.0f && cz-rz<=cw;
+    const float safe_radius=std::max(radius,0.0f)+2.0f;
+
+    const auto outside_plane = [&](float px,float py,float pz,float pw) {
+        const float signed_distance=px*x+py*y+pz*z+pw;
+        const float sphere_extent=safe_radius*
+            std::sqrt(px*px+py*py+pz*pz);
+        return signed_distance < -sphere_extent;
+    };
+
+    // Matrix is column-major: rows are extracted by indices 0/4/8/12 etc.
+    const float r0x=matrix.value[0], r0y=matrix.value[4];
+    const float r0z=matrix.value[8], r0w=matrix.value[12];
+    const float r1x=matrix.value[1], r1y=matrix.value[5];
+    const float r1z=matrix.value[9], r1w=matrix.value[13];
+    const float r2x=matrix.value[2], r2y=matrix.value[6];
+    const float r2z=matrix.value[10],r2w=matrix.value[14];
+    const float r3x=matrix.value[3], r3y=matrix.value[7];
+    const float r3z=matrix.value[11],r3w=matrix.value[15];
+
+    // Vulkan depth range is 0..w; horizontal and vertical ranges are -w..w.
+    if(outside_plane(r3x+r0x,r3y+r0y,r3z+r0z,r3w+r0w)) return false;
+    if(outside_plane(r3x-r0x,r3y-r0y,r3z-r0z,r3w-r0w)) return false;
+    if(outside_plane(r3x+r1x,r3y+r1y,r3z+r1z,r3w+r1w)) return false;
+    if(outside_plane(r3x-r1x,r3y-r1y,r3z-r1z,r3w-r1w)) return false;
+    if(outside_plane(r2x,r2y,r2z,r2w)) return false;
+    if(outside_plane(r3x-r2x,r3y-r2y,r3z-r2z,r3w-r2w)) return false;
+    return true;
 }
 
 Mat4 Multiply(const Mat4& a, const Mat4& b)
