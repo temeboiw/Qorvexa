@@ -2314,6 +2314,7 @@ struct VulkanRenderer::Impl {
         if (teleport_pipe_fd >= 0) {
             close(teleport_pipe_fd);
             teleport_pipe_fd = -1;
+            unlink(teleport_pipe_path);
         }
 #endif
         if (device != VK_NULL_HANDLE) {
