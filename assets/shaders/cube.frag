@@ -104,7 +104,7 @@ float volumetricCloudDensity(vec3 planetPositionKm, float time) {
     float shapeField = broad * 0.66 + medium * 0.25 + fine * 0.09;
 
     // Soft cloud boundaries with a broken, cauliflower-like erosion edge.
-    float threshold = mix(0.56, 0.64, layerHeight);
+    float threshold = mix(0.475, 0.565, layerHeight);
     float cloudShape = smoothstep(threshold - 0.105, threshold + 0.105,
                                   shapeField);
     float edgeErosion = smoothstep(0.30, 0.78, fine);
@@ -114,7 +114,7 @@ float volumetricCloudDensity(vec3 planetPositionKm, float time) {
         smoothstep(0.0, 0.17, layerHeight) *
         (1.0 - smoothstep(0.72, 1.0, layerHeight));
 
-    return cloudShape * verticalShape * 1.75;
+    return cloudShape * verticalShape * 2.45;
 }
 
 // Intersect the view ray with a curved atmospheric shell and integrate
@@ -437,8 +437,8 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     float cloudField = cloudBroad * 0.62 +
                        cloudMedium * 0.27 +
                        cloudFine * 0.11;
-    float cloudCoverage = smoothstep(0.48, 0.69, cloudField);
-    float clouds = cloudCoverage * 0.42;
+    float cloudCoverage = smoothstep(0.385, 0.615, cloudField);
+    float clouds = cloudCoverage * 0.58;
     float sunlight = max(dot(normal, SUN_DIRECTION),0.0);
     vec3 diffuse = surface * (0.075 + 1.18 * sunlight);
     vec3 cloudShadow = vec3(0.075, 0.105, 0.15);
