@@ -1,10 +1,8 @@
 #include "core/Engine.hpp"
 #include "core/Logger.hpp"
 
-#include <chrono>
 #include <cctype>
 #include <iostream>
-#include <thread>
 
 #ifdef _WIN32
 #include <conio.h>
@@ -88,7 +86,7 @@ private:
 int main()
 {
     Qorvexa::EngineConfig config;
-    config.application_name = "Qorvexa Core";
+    config.application_name = "Qorvexa Core — Unlimited FPS Test";
     config.version = "0.3.0";
 
     Qorvexa::Engine engine;
@@ -99,14 +97,10 @@ int main()
 
     ConsoleInput input;
 
-    Qorvexa::Logger::Info("Application loop started.");
+    Qorvexa::Logger::Info("Unlimited FPS test started. Frame pacing is disabled.");
     Qorvexa::Logger::Info("Press Q to shut down Qorvexa.");
 
-    constexpr auto target_frame_time = std::chrono::microseconds(16667);
-
     while (engine.GetState() == Qorvexa::EngineState::Running) {
-        const auto frame_start = std::chrono::steady_clock::now();
-
         if (input.IsQuitRequested()) {
             Qorvexa::Logger::Info("Shutdown requested from keyboard.");
             break;
@@ -117,8 +111,6 @@ int main()
             engine.Shutdown();
             return 1;
         }
-
-        std::this_thread::sleep_until(frame_start + target_frame_time);
     }
 
     engine.Shutdown();
