@@ -1837,7 +1837,7 @@ struct VulkanRenderer::Impl {
                             const float qx=d0[0]-a[0], qz=d0[1]-a[1];
                             const float t=(qx*sz-qz*sx)/denominator;
                             const float u=(qx*rz-qz*rx)/denominator;
-                            if(t<0.015f||t>0.985f||u<0.015f||u>0.985f) continue;
+                            if(t< -0.002f||t>1.002f||u< -0.002f||u>1.002f) continue;
                             const std::array<float,2> hit{a[0]+t*rx,a[1]+t*rz};
                             auto found=std::find_if(junctions.begin(),junctions.end(),
                                 [&](const Junction& j) {
