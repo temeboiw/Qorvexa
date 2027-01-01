@@ -390,23 +390,31 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
         vec3(-0.88,-0.22,-0.43), vec3(0.56,-0.58,-0.59),
         vec3(0.02, 0.05,-1.00)
     );
-    const float sizes[7] = float[7](0.76,0.64,0.70,0.73,0.62,0.68,0.57);
+    const float coastCosines[7] = float[7](
+        0.690,0.784,0.742,0.716,0.813,0.766,0.834
+    );
+    const float innerCosines[7] = float[7](
+        0.797,0.857,0.829,0.812,0.873,0.848,0.878
+    );
+
+    // One shared low-frequency field perturbs all coastlines. Avoid the
+    // previous fourteen 3D-noise evaluations and seven acos operations
+    // in every planet pixel.
+    float coastNoise = noise3(normal * 8.5 + vec3(4.1, 13.7, 2.8));
     float land = 0.0;
-    for (int i=0; i<7; ++i) {
-        float angularDistance = acos(clamp(dot(normal, normalize(centers[i])), -1.0, 1.0));
-        float continentalNoise =
-            (noise3(normal * 13.0 + float(i)*7.1) - 0.5) * 0.20 +
-            (noise3(normal * 37.0 + float(i)*11.7) - 0.5) * 0.075;
-        float shape = 1.0 - smoothstep(
-            sizes[i] - 0.11, sizes[i] + 0.035,
-            angularDistance + continentalNoise
+    for (int i = 0; i < 7; ++i) {
+        float facing = dot(normal, centers[i]);
+        float perturbedFacing = facing + (coastNoise - 0.5) * 0.075;
+        float shape = smoothstep(
+            coastCosines[i], innerCosines[i], perturbedFacing
         );
         land = max(land, shape);
     }
 
-    float broadTerrain = noise3(normal * 19.0);
-    float fineTerrain = noise3(normal * 83.0);
-    float elevation = broadTerrain * 0.72 + fineTerrain * 0.28;
+    // Broad terrain shading is intentionally low-frequency at orbital scale.
+    float broadTerrain = noise3(normal * 13.0 + vec3(2.4, 8.1, 5.7));
+    float fineTerrain = noise3(normal * 39.0 + vec3(7.2, 1.8, 14.6));
+    float elevation = broadTerrain * 0.78 + fineTerrain * 0.22;
     vec3 ocean = mix(vec3(0.004,0.022,0.075), vec3(0.012,0.075,0.16),
                      smoothstep(0.15,0.82,elevation));
     vec3 lowland = mix(vec3(0.075,0.19,0.065), vec3(0.25,0.34,0.12),
@@ -414,38 +422,30 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     vec3 highland = mix(vec3(0.22,0.20,0.15), vec3(0.56,0.58,0.53),
                         smoothstep(0.72,0.91,elevation));
     vec3 landColour = mix(lowland, highland, smoothstep(0.62,0.88,elevation));
-    float coast = smoothstep(0.02,0.20,land) * (1.0-smoothstep(0.20,0.55,land));
+    float coast = smoothstep(0.02,0.20,land) *
+                  (1.0-smoothstep(0.20,0.55,land));
     vec3 surface = mix(ocean, landColour, smoothstep(0.42,0.62,land));
     surface = mix(surface, vec3(0.55,0.48,0.30), coast * 0.42);
     float latitude = abs(normal.y);
     surface = mix(surface, vec3(0.78,0.84,0.88), smoothstep(0.79,0.94,latitude));
 
-    // Globe-scale cloud bands use warped spherical noise at several
-    // frequencies. Broad weather systems stay continuous across the poles
-    // and longitude seam instead of forming a square/checker pattern.
-    vec3 cloudPoint = normal * 5.8 +
-        vec3(time * 0.00012, time * 0.000035, -time * 0.00009);
-    vec3 cloudWarp = vec3(
-        noise3(normal * 3.2 + vec3(8.1, 2.4, 17.3)),
-        noise3(normal * 3.2 + vec3(21.7, 13.5, 4.2)),
-        noise3(normal * 3.2 + vec3(3.6, 19.2, 11.8))
-    ) - 0.5;
-    vec3 warpedCloudPoint = cloudPoint + cloudWarp * 2.1;
-    float cloudBroad = noise3(warpedCloudPoint);
-    float cloudMedium = noise3(warpedCloudPoint * 2.15 + 7.3);
-    float cloudFine = noise3(warpedCloudPoint * 4.4 + 19.1);
-    float cloudField = cloudBroad * 0.62 +
-                       cloudMedium * 0.27 +
-                       cloudFine * 0.11;
-    float cloudCoverage = smoothstep(0.385, 0.615, cloudField);
-    float clouds = cloudCoverage * 0.58;
+    // Large, coherent storm belts and broad cloud decks. A small number of
+    // inexpensive spherical noise samples replace the previous six-sample
+    // domain-warped cloud field, while much lower thresholds give dense cover.
+    vec3 cloudPoint = normal * 4.1 +
+        vec3(time * 0.00010, time * 0.000025, -time * 0.000075);
+    float cloudBroad = noise3(cloudPoint);
+    float cloudDetail = noise3(cloudPoint * 2.0 + vec3(9.3, 3.7, 15.1));
+    float cloudField = cloudBroad * 0.78 + cloudDetail * 0.22;
+    float cloudCoverage = smoothstep(0.34, 0.57, cloudField);
+    float cloudBanks = smoothstep(0.43, 0.70, cloudDetail);
+    float clouds = clamp(cloudCoverage * 0.72 + cloudBanks * 0.12, 0.0, 0.86);
     float sunlight = max(dot(normal, SUN_DIRECTION),0.0);
     vec3 diffuse = surface * (0.075 + 1.18 * sunlight);
-    vec3 cloudShadow = vec3(0.075, 0.105, 0.15);
-    vec3 litClouds = mix(cloudShadow, vec3(0.94,0.97,1.0),
-                         0.18 + 0.82*sunlight);
-    // Cloud cover is translucent and broken: coastlines and ocean remain
-    // visible through gaps, while thick systems read as soft white masses.
+    vec3 cloudShadow = vec3(0.055, 0.085, 0.13);
+    vec3 litClouds = mix(cloudShadow, vec3(0.96,0.98,1.0),
+                         0.16 + 0.84*sunlight);
+    // Dense global cloud banks, with visible darker storm structure.
     vec3 planet = mix(diffuse, litClouds, clouds);
     float limb = pow(1.0-max(dot(-ray,normal),0.0),5.0);
     planet += vec3(0.12,0.38,0.95) * limb * 1.25;
