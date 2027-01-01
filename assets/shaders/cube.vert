@@ -9,6 +9,11 @@ layout(location=1) in vec3 inColor;
 layout(location=2) in vec3 inNormal;
 layout(location=3) in vec3 inMaterial;
 layout(location=4) in vec4 inWind;
+layout(location=5) in vec4 inInstance0;
+layout(location=6) in vec4 inInstance1;
+layout(location=7) in vec4 inInstance2;
+layout(location=8) in vec4 inInstance3;
+layout(location=9) in vec4 inInstanceColor;
 
 layout(location=0) out vec3 albedo;
 layout(location=1) out vec3 worldPosition;
@@ -85,9 +90,11 @@ void main() {
         animatedPosition.xz += crossWind * secondary;
     }
 
-    gl_Position = pushData.transform * vec4(animatedPosition, 1.0);
-    albedo = inColor;
-    worldPosition = isSkyVertex ? inPosition : animatedPosition;
-    worldNormal = normalize(inNormal);
+    mat4 instanceTransform = mat4(inInstance0,inInstance1,inInstance2,inInstance3);
+    vec4 instancePosition = instanceTransform * vec4(animatedPosition,1.0);
+    gl_Position = pushData.transform * instancePosition;
+    albedo = inColor * inInstanceColor.rgb;
+    worldPosition = isSkyVertex ? inPosition : instancePosition.xyz;
+    worldNormal = normalize(mat3(instanceTransform) * inNormal);
     material = inMaterial;
 }
