@@ -399,7 +399,7 @@ void Window::PollEvents()
     // This is more reliable for keys held on virtual keyboards and avoids stale state.
     char keymap[32]{};
     XQueryKeymap(linux_->display, keymap);
-    const std::array<std::pair<char, KeySym>, 6> bindings{{
+    const std::array<std::pair<char, KeySym>, 8> bindings{{
         {'w', XK_w}, {'a', XK_a}, {'s', XK_s}, {'d', XK_d},
         {' ', XK_space}, {'x', XK_x}, {'e', XK_e}, {'f', XK_f}
     }};
