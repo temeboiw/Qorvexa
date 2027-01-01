@@ -250,9 +250,13 @@ The current view vector is approximate and the sun direction is fixed.
 - Preserved the existing Vulkan pipeline, island geometry, palms, camera,
   touch controls, and PBR material foundation.
 
-Palm wind is a real-time connected spring-mass approximation with aerodynamic
-loading and structural edge constraints, not a full finite-element tree model
-or computational fluid-dynamics simulation. The sky scattering and sun streaks are analytic approximations,
+Palm wind uses a hierarchical, GPU-side deformation model: the trunk bends
+progressively towards the crown, fronds inherit and lag the crown motion, and
+individual leaflets add restrained secondary flutter. Layered gusts and delayed
+wind samples approximate elastic response without the old per-triangle spring
+network that could tear duplicated foliage vertices. This is a real-time
+physically inspired approximation, not a full finite-element tree model or
+computational fluid-dynamics simulation. The sky scattering and sun streaks are analytic approximations,
 not a full volumetric cloud-shadow ray marcher. Volumetric cloud density and self-shading are approximated in the sky fragment shader;
 full cloud self-shadow ray marching, cloud shadows on terrain, HDR post-processing/bloom,
 dynamic weather, and a moving time-of-day sun remain future renderer work.
