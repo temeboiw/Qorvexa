@@ -2,12 +2,17 @@
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
 
+#include <chrono>
+#include <thread>
+
 #ifdef __linux__
 #include "graphics/vulkan/VulkanRenderer.hpp"
 #endif
 
 int main()
 {
+    constexpr auto target_frame_time = std::chrono::duration<double>(1.0 / 60.0);
+
     Qorvexa::EngineConfig engine_config;
     engine_config.application_name = "Qorvexa Vulkan Graphics Test";
     engine_config.version = "0.5.0";
@@ -40,10 +45,13 @@ int main()
     }
 
     Qorvexa::Logger::Info("Vulkan rainbow cube demo started.");
+    Qorvexa::Logger::Info("Frame rate limit: 60 FPS.");
     Qorvexa::Logger::Info("Close the window or press Q / Escape to shut down.");
 
     while (engine.GetState() == Qorvexa::EngineState::Running &&
            window.IsOpen()) {
+        const auto frame_start = std::chrono::steady_clock::now();
+
         window.PollEvents();
         if (!window.IsOpen()) {
             break;
@@ -58,15 +66,20 @@ int main()
             Qorvexa::Logger::Error("Vulkan frame rendering stopped.");
             break;
         }
+
+        std::this_thread::sleep_until(frame_start + target_frame_time);
     }
 
     renderer.Shutdown();
 #else
     Qorvexa::Logger::Info("Native window test started.");
+    Qorvexa::Logger::Info("Frame rate limit: 60 FPS.");
     Qorvexa::Logger::Info("Close the window or press Q / Escape to shut down.");
 
     while (engine.GetState() == Qorvexa::EngineState::Running &&
            window.IsOpen()) {
+        const auto frame_start = std::chrono::steady_clock::now();
+
         window.PollEvents();
         if (!window.IsOpen()) {
             break;
@@ -76,6 +89,8 @@ int main()
             break;
         }
         window.Present();
+
+        std::this_thread::sleep_until(frame_start + target_frame_time);
     }
 #endif
 
