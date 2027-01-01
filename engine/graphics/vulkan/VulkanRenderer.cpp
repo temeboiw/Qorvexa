@@ -987,10 +987,10 @@ struct VulkanRenderer::Impl {
     {
         window = &target_window;
         if (!CreateInstance() ||
-            !CreateSurface(window) ||
+            !CreateSurface(target_window) ||
             !SelectPhysicalDevice() ||
             !CreateLogicalDevice() ||
-            !CreateSwapchain(window) ||
+            !CreateSwapchain(target_window) ||
             !CreateDepthResources() ||
             !CreateRenderPass() ||
             !CreateGraphicsPipeline() ||
@@ -1051,7 +1051,7 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("Vulkan graphics pipeline and rainbow cube resources ready.");
+        Logger::Info("Vulkan camera, grid platform, and rainbow cube resources ready.");
         return true;
     }
 
