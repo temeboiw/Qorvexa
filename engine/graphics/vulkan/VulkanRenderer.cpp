@@ -57,39 +57,28 @@ bool SphereVisibleInClip(const Mat4& matrix,
                          const std::array<float,3>& center,
                          float radius)
 {
-    // Test the sphere against the six Vulkan clip planes. The previous
-    // centre-based clip-space extent test could reject a chunk that still
-    // overlapped the frustum, especially near wide-FOV screen edges.
-    // Plane-space sphere tests are conservative and remain stable while
-    // the camera rotates or the field of view changes.
     const float x=center[0], y=center[1], z=center[2];
-    const float safe_radius=std::max(radius,0.0f)+2.0f;
-
-    const auto outside_plane = [&](float px,float py,float pz,float pw) {
-        const float signed_distance=px*x+py*y+pz*z+pw;
-        const float sphere_extent=safe_radius*
-            std::sqrt(px*px+py*py+pz*pz);
-        return signed_distance < -sphere_extent;
-    };
-
-    // Matrix is column-major: rows are extracted by indices 0/4/8/12 etc.
-    const float r0x=matrix.value[0], r0y=matrix.value[4];
-    const float r0z=matrix.value[8], r0w=matrix.value[12];
-    const float r1x=matrix.value[1], r1y=matrix.value[5];
-    const float r1z=matrix.value[9], r1w=matrix.value[13];
-    const float r2x=matrix.value[2], r2y=matrix.value[6];
-    const float r2z=matrix.value[10],r2w=matrix.value[14];
-    const float r3x=matrix.value[3], r3y=matrix.value[7];
-    const float r3z=matrix.value[11],r3w=matrix.value[15];
-
-    // Vulkan depth range is 0..w; horizontal and vertical ranges are -w..w.
-    if(outside_plane(r3x+r0x,r3y+r0y,r3z+r0z,r3w+r0w)) return false;
-    if(outside_plane(r3x-r0x,r3y-r0y,r3z-r0z,r3w-r0w)) return false;
-    if(outside_plane(r3x+r1x,r3y+r1y,r3z+r1z,r3w+r1w)) return false;
-    if(outside_plane(r3x-r1x,r3y-r1y,r3z-r1z,r3w-r1w)) return false;
-    if(outside_plane(r2x,r2y,r2z,r2w)) return false;
-    if(outside_plane(r3x-r2x,r3y-r2y,r3z-r2z,r3w-r2w)) return false;
-    return true;
+    const float cx=matrix.value[0]*x+matrix.value[4]*y+
+                   matrix.value[8]*z+matrix.value[12];
+    const float cy=matrix.value[1]*x+matrix.value[5]*y+
+                   matrix.value[9]*z+matrix.value[13];
+    const float cz=matrix.value[2]*x+matrix.value[6]*y+
+                   matrix.value[10]*z+matrix.value[14];
+    const float cw=matrix.value[3]*x+matrix.value[7]*y+
+                   matrix.value[11]*z+matrix.value[15];
+    const float rx=radius*std::sqrt(matrix.value[0]*matrix.value[0]+
+                                    matrix.value[4]*matrix.value[4]+
+                                    matrix.value[8]*matrix.value[8]);
+    const float ry=radius*std::sqrt(matrix.value[1]*matrix.value[1]+
+                                    matrix.value[5]*matrix.value[5]+
+                                    matrix.value[9]*matrix.value[9]);
+    const float rz=radius*std::sqrt(matrix.value[2]*matrix.value[2]+
+                                    matrix.value[6]*matrix.value[6]+
+                                    matrix.value[10]*matrix.value[10]);
+    return cw+radius>0.0f &&
+           cx+rx>=-cw && cx-rx<=cw &&
+           cy+ry>=-cw && cy-ry<=cw &&
+           cz+rz>=0.0f && cz-rz<=cw;
 }
 
 Mat4 Multiply(const Mat4& a, const Mat4& b)
@@ -1854,10 +1843,10 @@ struct VulkanRenderer::Impl {
                 road_paths.push_back(std::move(path));
             };
             const float span=cityHalf*0.96f;
-            // Organic city street plans: every district gets its own seeded
-            // street rhythm. Main streets no longer share perfectly parallel
-            // axes; endpoints drift, control points bow independently, and
-            // selected diagonals cut across the neighbourhoods.
+            // Organic street network: each long street is built from two
+            // opposing cubic bends, producing broad S-curves rather than a
+            // slightly warped straight grid. Every district gets a distinct
+            // deterministic pattern while roads remain connected end-to-end.
             const float district_seed=static_cast<float>(
                 city.group*37+city.section*19+city.kind*11);
             const int road_half=city.blocks/2;
@@ -1865,51 +1854,69 @@ struct VulkanRenderer::Impl {
                 const float f=static_cast<float>(line);
                 const float offset=f*city.spacing;
                 const float phase=district_seed+f*1.713f;
-                const float spacing_wobble=std::sin(phase*0.71f)*
-                    city.spacing*0.105f;
+                const float row=offset+
+                    std::sin(phase*0.71f)*city.spacing*0.13f;
+                const float column=offset-
+                    std::cos(phase*0.63f)*city.spacing*0.12f;
+                const float bow_a=std::sin(phase*0.91f+1.4f)*
+                    city.spacing*0.48f;
+                const float bow_b=std::cos(phase*0.83f-0.6f)*
+                    city.spacing*0.43f;
                 const float end_a=std::sin(phase*0.43f+0.8f)*
-                    city.spacing*0.19f;
+                    city.spacing*0.28f;
                 const float end_b=std::cos(phase*0.57f-0.3f)*
-                    city.spacing*0.22f;
-                const float mid_a=std::sin(phase*0.91f+1.4f)*
-                    city.spacing*0.31f;
-                const float mid_b=std::cos(phase*0.83f-0.6f)*
-                    city.spacing*0.29f;
+                    city.spacing*0.30f;
                 const float width=(line==0)?(city.group==3?16.0f:14.0f):
                     (city.group==2?10.0f:(city.kind==1?10.5f:11.5f));
-                const float row=offset+spacing_wobble;
+
+                // Horizontal S-curve: two cubic sections share the centre.
+                const float mid_x=city.x;
+                const float mid_z=city.z+row;
                 add_curved_road(
                     {city.x-span,city.z+row+end_a},
-                    {city.x-span*0.36f,city.z+row+mid_a},
-                    {city.x+span*0.31f,city.z+row-mid_b},
+                    {city.x-span*0.62f,city.z+row+bow_a},
+                    {mid_x-span*0.18f,mid_z+bow_b*0.35f},
+                    {mid_x,mid_z},width);
+                add_curved_road(
+                    {mid_x,mid_z},
+                    {mid_x+span*0.18f,mid_z-bow_b*0.35f},
+                    {city.x+span*0.62f,city.z+row-bow_a},
                     {city.x+span,city.z+row+end_b},width);
-                const float column=offset-
-                    std::cos(phase*0.63f)*city.spacing*0.085f;
+
+                // Vertical S-curve with an independent phase and amplitude.
+                const float vertical_bow_a=std::cos(phase*0.77f+0.5f)*
+                    city.spacing*0.46f;
+                const float vertical_bow_b=std::sin(phase*0.69f-0.9f)*
+                    city.spacing*0.41f;
                 add_curved_road(
                     {city.x+column+end_b,city.z-span},
-                    {city.x+column+mid_b,city.z-span*0.34f},
-                    {city.x+column-mid_a,city.z+span*0.37f},
+                    {city.x+column+vertical_bow_a,city.z-span*0.62f},
+                    {city.x+column+vertical_bow_b*0.35f,city.z-span*0.18f},
+                    {city.x+column,city.z},width);
+                add_curved_road(
+                    {city.x+column,city.z},
+                    {city.x+column-vertical_bow_b*0.35f,city.z+span*0.18f},
+                    {city.x+column-vertical_bow_a,city.z+span*0.62f},
                     {city.x+column+end_a,city.z+span},width);
             }
 
-            // Two offset diagonal boulevards prevent the city plan from
-            // collapsing into repeated square blocks. Their bends vary per
-            // district and they are fed through the same road/traffic system.
+            // Offset diagonal boulevards add long sweeping routes through
+            // neighbourhoods instead of leaving only rectangular blocks.
             const float diagonal_shift_a=std::sin(district_seed*0.17f)*
                 city.spacing*1.7f;
             const float diagonal_shift_b=std::cos(district_seed*0.13f)*
                 city.spacing*1.5f;
             const float diagonal_bend=city.spacing*
-                (1.15f+0.28f*std::sin(district_seed));
+                (1.55f+0.38f*std::sin(district_seed));
             add_curved_road(
                 {city.x-span,city.z-span*0.42f+diagonal_shift_a},
-                {city.x-span*0.42f,city.z-span*0.78f+diagonal_bend},
-                {city.x+span*0.38f,city.z+span*0.63f-diagonal_bend*0.55f},
+                {city.x-span*0.48f,city.z-span*0.95f+diagonal_bend},
+                {city.x+span*0.42f,city.z+span*0.88f-diagonal_bend},
                 {city.x+span,city.z+span*0.30f+diagonal_shift_b},12.5f);
             add_curved_road(
                 {city.x-span*0.72f+diagonal_shift_b,city.z+span},
-                {city.x-span*0.38f-diagonal_bend,city.z+span*0.35f},
-                {city.x+span*0.53f+diagonal_bend*0.62f,city.z-span*0.30f},
+                {city.x-span*0.52f-diagonal_bend,city.z+span*0.40f},
+                {city.x+span*0.68f+diagonal_bend,city.z-span*0.42f},
                 {city.x+span*0.82f+diagonal_shift_a,city.z-span},12.0f);
             if(city.group==0 && city.section==0) {
                 // Short curved connectors close the seams around the original
