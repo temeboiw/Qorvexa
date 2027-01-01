@@ -357,3 +357,11 @@ current horizontal position and view direction are preserved, and flight
 mode is enabled after teleporting. Supported units are `km`, `m`, or no
 suffix (metres). Supported altitude range is -1 km to 100 km. Keep Qorvexa
 running and execute the helper from another proot shell.
+
+
+## Graphics V10 — Volumetric fog and full sky shell
+
+- Added 12-step volumetric fog integration between the camera and rendered surfaces.
+- Fog density varies with altitude and animated 3D weather noise, with directional sunlight scattering.
+- Replaced the upper-only sky hemisphere with a complete camera-following sphere. This closes the exposed lower horizon boundary that could appear as a black circular ring while flying at altitude.
+- The sky remains separate from surface fog integration, preserving the atmospheric sky and volumetric cloud rendering.
