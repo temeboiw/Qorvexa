@@ -2,8 +2,6 @@
 
 #include "core/Logger.hpp"
 
-#include <utility>
-
 namespace Qorvexa {
 
 Engine::~Engine()
@@ -25,9 +23,7 @@ bool Engine::Initialize(const EngineConfig& config)
     }
 
     config_ = config;
-    frame_count_ = 0;
-    delta_time_ = 0.0f;
-    last_frame_time_ = std::chrono::steady_clock::now();
+    time_.Reset();
 
     state_ = EngineState::Running;
 
@@ -45,15 +41,7 @@ bool Engine::Tick()
         return false;
     }
 
-    const auto current_time = std::chrono::steady_clock::now();
-    const std::chrono::duration<float> elapsed =
-        current_time - last_frame_time_;
-
-    delta_time_ = elapsed.count();
-    last_frame_time_ = current_time;
-
-    ++frame_count_;
-
+    time_.Update();
     return true;
 }
 
@@ -65,7 +53,8 @@ void Engine::Shutdown()
     }
 
     Logger::Info("Engine shutting down.");
-    Logger::Info("Frames processed: " + std::to_string(frame_count_));
+    Logger::Info("Frames processed: " + std::to_string(GetFrameCount()));
+    Logger::Info("Runtime: " + std::to_string(GetTotalTime()) + " seconds");
 
     state_ = EngineState::Stopped;
 }
@@ -82,12 +71,22 @@ const EngineConfig& Engine::GetConfig() const noexcept
 
 std::uint64_t Engine::GetFrameCount() const noexcept
 {
-    return frame_count_;
+    return time_.GetFrameCount();
 }
 
 float Engine::GetDeltaTime() const noexcept
 {
-    return delta_time_;
+    return time_.GetDeltaTime();
+}
+
+double Engine::GetTotalTime() const noexcept
+{
+    return time_.GetTotalTime();
+}
+
+float Engine::GetFramesPerSecond() const noexcept
+{
+    return time_.GetFramesPerSecond();
 }
 
 }
