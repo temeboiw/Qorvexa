@@ -518,3 +518,18 @@ GPU texture residency or visible textured materials.
   resolution are unchanged.
 - Performance must be measured on the target device; these changes reduce
   avoidable shader and CPU work but do not guarantee a particular frame rate.
+
+
+## Open-world camera and visibility
+
+- The camera starts in the central downtown plaza at the origin of the first city.
+  The plaza's central 3×3 building lots are intentionally left clear as the spawn.
+- The perspective far plane is 20,000 metres (20 km).
+- Terrain sectors, instanced city blocks, river/lake/road/palm spatial chunks
+  are tested against the active camera frustum before their draw calls are issued.
+- City roads are split into short sections and static world geometry is grouped
+  into 500 m spatial buckets for finer visibility rejection.
+- The sky remains active as the background; the ocean surface is clipped by
+  the normal Vulkan view frustum and depth pipeline.
+- The camera's field-of-view angle remains 75 degrees. The 20 km setting is
+  the maximum view distance, not a 20 km-wide FOV angle.
