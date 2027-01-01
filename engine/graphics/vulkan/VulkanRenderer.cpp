@@ -1519,16 +1519,17 @@ struct VulkanRenderer::Impl {
                        joystick_base_first_index, joystick_base_index_count);
         add_hud_circle(0.0f, 0.0f, 0.065f, {0.35f,0.72f,0.78f},
                        joystick_thumb_first_index, joystick_thumb_index_count);
-        // Mobile flight controls: distinct circular touch targets on the
-        // lower-right side, away from the right-side look-drag region.
-        add_hud_circle(0.82f, 0.02f, 0.075f, {0.20f,0.62f,0.92f},
-                       flight_button_first[0],flight_button_count[0]);
-        add_hud_circle(0.82f, -0.43f, 0.075f, {0.18f,0.78f,0.43f},
-                       flight_button_first[1],flight_button_count[1]);
-        add_hud_circle(0.93f, -0.78f, 0.075f, {0.90f,0.40f,0.16f},
-                       flight_button_first[2],flight_button_count[2]);
-        add_hud_circle(0.57f, -0.78f, 0.075f, {0.78f,0.68f,0.18f},
-                       flight_button_first[3],flight_button_count[3]);
+        // Four evenly spaced flight controls in a single right-side column.
+        // Keeping every circle inside the safe clip-space area avoids edge clipping
+        // on narrow portrait displays.
+        add_hud_circle(0.82f,  0.68f, 0.085f, {0.20f,0.62f,0.92f},
+                       flight_button_first[0],flight_button_count[0]); // flight
+        add_hud_circle(0.82f,  0.23f, 0.085f, {0.18f,0.78f,0.43f},
+                       flight_button_first[1],flight_button_count[1]); // rise
+        add_hud_circle(0.82f, -0.23f, 0.085f, {0.90f,0.40f,0.16f},
+                       flight_button_first[2],flight_button_count[2]); // descend
+        add_hud_circle(0.82f, -0.68f, 0.085f, {0.78f,0.68f,0.18f},
+                       flight_button_first[3],flight_button_count[3]); // boost
 
         std::vector<std::array<float, 3>> normal_accum(vertices.size(), {0.0f, 0.0f, 0.0f});
         for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
