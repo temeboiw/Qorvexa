@@ -2,11 +2,15 @@
 #include "core/Logger.hpp"
 #include "platform/Window.hpp"
 
+#ifdef __linux__
+#include "graphics/vulkan/VulkanRenderer.hpp"
+#endif
+
 int main()
 {
     Qorvexa::EngineConfig engine_config;
-    engine_config.application_name = "Qorvexa Native Window Test";
-    engine_config.version = "0.4.0";
+    engine_config.application_name = "Qorvexa Vulkan Graphics Test";
+    engine_config.version = "0.5.0";
 
     Qorvexa::Engine engine;
     if (!engine.Initialize(engine_config)) {
@@ -14,7 +18,7 @@ int main()
     }
 
     Qorvexa::WindowConfig window_config;
-    window_config.title = "Qorvexa Engine v0.4.0";
+    window_config.title = "Qorvexa Engine v0.5.0 - Vulkan";
     window_config.width = 1280;
     window_config.height = 720;
 
@@ -25,13 +29,22 @@ int main()
         return 1;
     }
 
-    Qorvexa::Logger::Info("Native window test started.");
+#ifdef __linux__
+    Qorvexa::VulkanRenderer renderer;
+    if (!renderer.Initialize(window)) {
+        Qorvexa::Logger::Error("Vulkan initialization failed.");
+        renderer.Shutdown();
+        window.Destroy();
+        engine.Shutdown();
+        return 1;
+    }
+
+    Qorvexa::Logger::Info("Vulkan rainbow cube demo started.");
     Qorvexa::Logger::Info("Close the window or press Q / Escape to shut down.");
 
     while (engine.GetState() == Qorvexa::EngineState::Running &&
            window.IsOpen()) {
         window.PollEvents();
-
         if (!window.IsOpen()) {
             break;
         }
@@ -41,8 +54,30 @@ int main()
             break;
         }
 
+        if (!renderer.DrawFrame(engine.GetDeltaTime())) {
+            Qorvexa::Logger::Error("Vulkan frame rendering stopped.");
+            break;
+        }
+    }
+
+    renderer.Shutdown();
+#else
+    Qorvexa::Logger::Info("Native window test started.");
+    Qorvexa::Logger::Info("Close the window or press Q / Escape to shut down.");
+
+    while (engine.GetState() == Qorvexa::EngineState::Running &&
+           window.IsOpen()) {
+        window.PollEvents();
+        if (!window.IsOpen()) {
+            break;
+        }
+        if (!engine.Tick()) {
+            Qorvexa::Logger::Error("Engine tick failed.");
+            break;
+        }
         window.Present();
     }
+#endif
 
     window.Destroy();
     engine.Shutdown();
