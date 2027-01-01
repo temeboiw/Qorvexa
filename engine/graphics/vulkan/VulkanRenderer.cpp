@@ -1669,7 +1669,7 @@ struct VulkanRenderer::Impl {
                                              const std::array<float,2>& p2,
                                              const std::array<float,2>& p3,
                                              float road_width) {
-                constexpr int samples=160;
+                constexpr int samples=80;
                 RoadPath path{};
                 path.width=road_width;
                 path.id=next_road_id++;
@@ -1772,7 +1772,7 @@ struct VulkanRenderer::Impl {
                 }
                 // Streetlights sit just outside the sidewalks at regular
                 // intervals. Crossed pole faces keep slim posts visible.
-                for(int sample=32;sample<160;sample+=80) {
+                for(int sample=16;sample<80;sample+=32) {
                     const auto& p=path.points[static_cast<std::size_t>(sample)];
                     const auto& before=path.points[static_cast<std::size_t>(sample-1)];
                     const auto& after=path.points[static_cast<std::size_t>(sample+1)];
