@@ -331,7 +331,7 @@ struct VulkanRenderer::Impl {
     float camera_yaw = 0.0f;
     float camera_pitch = -0.22f;
     float vertical_velocity = 0.0f;
-    bool flight_mode = false;
+    bool flight_mode = true;
     bool flight_toggle_was_down = false;
     float elapsed_time = 0.0f;
     std::uint32_t world_first_index = 0;
@@ -1999,7 +1999,7 @@ struct VulkanRenderer::Impl {
             flight_mode = !flight_mode;
             vertical_velocity = 0.0f;
             Logger::Info(flight_mode
-                ? "Flight mode enabled. WASD moves, Space rises, X descends, E boosts."
+                ? "Flight mode enabled. Automatic forward flight follows the camera direction."
                 : "Flight mode disabled. Gravity and ground movement restored.");
         }
         flight_toggle_was_down = flight_key_down;
@@ -2029,14 +2029,18 @@ struct VulkanRenderer::Impl {
         }
 
         if (flight_mode) {
-            // In flight mode, forward movement follows the camera pitch,
-            // while vertical keys provide independent lift and descent.
-            camera_position[0] += right[0] * move_x * move_speed +
-                                  look_forward[0] * move_y * move_speed;
-            camera_position[1] += right[1] * move_x * move_speed +
-                                  look_forward[1] * move_y * move_speed;
-            camera_position[2] += right[2] * move_x * move_speed +
-                                  look_forward[2] * move_y * move_speed;
+            // Flight is the default: continuously move forward along the exact
+            // camera look vector, including pitch, without requiring input.
+            // Touch joystick / WASD add steering relative to that direction.
+            const float cruise_speed = 18.0f;
+            camera_position[0] += look_forward[0] * cruise_speed * dt +
+                                  right[0] * move_x * move_speed;
+            camera_position[1] += look_forward[1] * cruise_speed * dt;
+            camera_position[2] += look_forward[2] * cruise_speed * dt +
+                                  right[2] * move_x * move_speed;
+            camera_position[0] += look_forward[0] * move_y * move_speed;
+            camera_position[1] += look_forward[1] * move_y * move_speed;
+            camera_position[2] += look_forward[2] * move_y * move_speed;
             if (window.IsKeyDown(' ') || window.IsTouchRiseDown())
                 camera_position[1] += 18.0f * dt;
             if (window.IsKeyDown('x') || window.IsTouchDescendDown())
