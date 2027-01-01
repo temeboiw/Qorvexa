@@ -1508,6 +1508,15 @@ struct VulkanRenderer::Impl {
                             {city.x-span*0.88f,city.z+span*0.95f},
                             {city.x+span*0.78f,city.z+span*0.92f},
                             {city.x+span,city.z+span*0.42f},11.0f);
+            // Downtown's main approach bends out to the central river bridge,
+            // linking the city centre to the neighbourhoods on the far bank.
+            if(city.kind==0) {
+                const float bridge_z=river_z(city.x);
+                add_curved_road({city.x,city.z+span*0.18f},
+                                {city.x-95.0f,city.z+span*0.75f},
+                                {city.x+115.0f,bridge_z-360.0f},
+                                {city.x,bridge_z-145.0f},13.0f);
+            }
 
             constexpr int chunk_lots=4;
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
@@ -1541,15 +1550,15 @@ struct VulkanRenderer::Impl {
                             float height=6.5f+variation*8.0f;
                             if(radial>5.0f) height=5.5f+variation*5.0f;
                             if(city.kind==0 && radial<2.6f)
-                                height=15.0f+variation*22.0f;
+                                height=12.0f+variation*15.0f;
                             else if(city.kind==1 && radial<1.8f)
-                                height=13.0f+variation*16.0f;
+                                height=10.0f+variation*12.0f;
                             else if(city.kind==2 && radial<1.6f)
-                                height=12.0f+variation*14.0f;
+                                height=9.0f+variation*10.0f;
                             else if(radial<4.5f)
                                 height+=variation*5.0f;
-                            const float width=city.spacing*(0.40f+variation*0.10f);
-                            const float depth=city.spacing*(0.40f+(1.0f-variation)*0.10f);
+                            const float width=city.spacing*(0.30f+variation*0.10f);
+                            const float depth=city.spacing*(0.30f+(1.0f-variation)*0.10f);
                             const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
                             const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
                             const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
@@ -1562,7 +1571,7 @@ struct VulkanRenderer::Impl {
                                 lotX,ground+height*0.5f,lotZ,width,height,depth,palette,
                                 building_yaw);
                             building_instances.push_back(building);
-                            if(height>=40.0f) far_instances.push_back(building);
+                            if(height>=18.0f) far_instances.push_back(building);
                         }
                     }
                     chunk.count_all=static_cast<std::uint32_t>(building_instances.size())-
