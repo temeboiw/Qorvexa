@@ -140,7 +140,7 @@ Mat4 RotationY(float angle)
 Mat4 Perspective(float aspect, float fov_degrees)
 {
     constexpr float near_plane = 0.1f;
-    constexpr float far_plane = 12000.0f;
+    constexpr float far_plane = 120000.0f;
     constexpr float pi = 3.14159265359f;
     const float fov = std::clamp(fov_degrees, 30.0f, 110.0f) * pi / 180.0f;
     const float scale = 1.0f / std::tan(fov * 0.5f);
@@ -2204,9 +2204,9 @@ struct VulkanRenderer::Impl {
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
             const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-            const int lod=distance<1400.0f?0:
-                          distance<3200.0f?1:
-                          distance<6800.0f?2:3;
+            const int lod=distance<2400.0f?0:
+                          distance<7000.0f?1:
+                          distance<18000.0f?2:3;
             vkCmdDrawIndexed(command,chunk.index_count[lod],1,
                              chunk.first_index[lod],0,0);
             ++visible_terrain_chunks;
