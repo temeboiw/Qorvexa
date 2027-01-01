@@ -322,3 +322,17 @@ While flying:
 Flight mode disables gravity and ground-height snapping, so the camera can
 climb above the island, cross the river and lakes from the air, and explore
 the full 124 km landscape. Press **F** again to return to walking mode.
+
+
+## Mobile touch controls
+
+- Left virtual joystick: move forward/back and strafe.
+- Drag on the right side: look around.
+- Blue circle at lower-right: toggle flight mode.
+- Green circle below it: rise while held.
+- Orange circle at the far lower-right: descend while held.
+- Gold circle to the left of descend: boost flight speed while held.
+
+The flight buttons are rendered in the Vulkan HUD and use screen-relative hit
+zones so their positions scale with the window dimensions. Keyboard controls
+remain available on desktop.
