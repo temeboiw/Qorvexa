@@ -14,7 +14,7 @@ int main()
     constexpr auto target_frame_time = std::chrono::duration<double>(1.0 / 60.0);
 
     Qorvexa::EngineConfig engine_config;
-    engine_config.application_name = "Qorvexa PBR Rendering Test";
+    engine_config.application_name = "Qorvexa Open World";
     engine_config.version = "0.6.0";
 
     Qorvexa::Engine engine;
@@ -23,7 +23,7 @@ int main()
     }
 
     Qorvexa::WindowConfig window_config;
-    window_config.title = "Qorvexa Engine v0.6.0 - Vulkan";
+    window_config.title = "Qorvexa Open World - Vulkan";
     window_config.width = 1280;
     window_config.height = 720;
 
@@ -51,7 +51,8 @@ int main()
     camera_config.pitch_limit_degrees = 85.0f;
     camera_config.invert_y = false;
     renderer.SetCameraConfig(camera_config);
-    Qorvexa::Logger::Info("Tropical island exploration demo started.");
+    Qorvexa::Logger::Info("Qorvexa open world started at the downtown city plaza.");
+    Qorvexa::Logger::Info("Render distance: 20 km. Terrain, streets, props and city chunks use camera-frustum culling.");
     Qorvexa::Logger::Info("Touch: drag the visible left joystick to move; drag right half to look.");
     Qorvexa::Logger::Info("Keyboard: WASD move and mouse look.");
     Qorvexa::Logger::Info("Camera FOV: 75 degrees (configurable in game/main.cpp).");
