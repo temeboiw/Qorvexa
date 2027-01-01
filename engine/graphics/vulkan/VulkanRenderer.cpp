@@ -2440,10 +2440,10 @@ struct VulkanRenderer::Impl {
             const float dx=chunk.center[0]-camera_position[0];
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
-            const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-            const int lod=distance<700.0f?0:
-                          distance<2000.0f?1:
-                          distance<5000.0f?2:3;
+            const float distance_squared=dx*dx+dy*dy+dz*dz;
+            const int lod=distance_squared<490000.0f?0:
+                          distance_squared<4000000.0f?1:
+                          distance_squared<25000000.0f?2:3;
             vkCmdDrawIndexed(command,chunk.index_count[lod],1,
                              chunk.first_index[lod],0,0);
             ++visible_terrain_chunks;
@@ -2485,8 +2485,8 @@ struct VulkanRenderer::Impl {
             const float dx=chunk.center[0]-camera_position[0];
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
-            const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
-            if(distance>12000.0f) continue;
+            const float distance_squared=dx*dx+dy*dy+dz*dz;
+            if(distance_squared>144000000.0f) continue;
             ++visible_city_chunks;
 
             bool was_occluded=false;
@@ -2504,7 +2504,7 @@ struct VulkanRenderer::Impl {
             if(was_occluded) continue;
 
             vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
-            const bool use_far_lod=distance>2600.0f;
+            const bool use_far_lod=distance_squared>6760000.0f;
             const std::uint32_t first=use_far_lod?chunk.first_far:chunk.first_all;
             const std::uint32_t count=use_far_lod?chunk.count_far:chunk.count_all;
             if(count==0) continue;
