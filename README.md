@@ -238,17 +238,20 @@ The current view vector is approximate and the sun direction is fixed.
   with procedural photosphere detail and realistic angular size.
 - Added wavelength-dependent atmospheric transmittance, blue zenith colour,
   a warmer horizon, solar aureole and directional radial sun streaks.
-- Added procedural broken high-cloud formations without texture assets or
-  extra draw calls.
+- A direction-based skybox atmosphere with a deeper Rayleigh-blue zenith,
+  pale horizon and a subtle ozone scattering band.
+- Volumetric cumulus ray-marched through a curved atmospheric shell at
+  approximately 1.8–4.4 km altitude, with 3D billow noise, eroded edges,
+  top lighting, shaded bases and forward sunlight scattering.
 - Added distance-dependent atmospheric perspective and warm sunlight haze
   over the island and ocean.
 - Preserved the existing Vulkan pipeline, island geometry, palms, camera,
   touch controls, and PBR material foundation.
 
 The sky scattering and sun streaks are analytic approximations, not a full
-volumetric cloud-shadow ray marcher. True volumetric god rays, cloud shadows,
-HDR post-processing/bloom, dynamic weather, and a moving time-of-day sun remain
-future renderer work.
+volumetric cloud-shadow ray marcher. Volumetric cloud density and self-shading are approximated in the sky fragment shader;
+full cloud self-shadow ray marching, cloud shadows on terrain, HDR post-processing/bloom,
+dynamic weather, and a moving time-of-day sun remain future renderer work.
 
 ## Mobile performance pass — quality-preserving
 
