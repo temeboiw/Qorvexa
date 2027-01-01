@@ -491,3 +491,16 @@ Those require Vulkan image allocation, staging transfers, samplers/descriptors,
 shader sampling and actual texture assets. The new bounded worker currently
 loads PPM P6 images asynchronously into CPU RGBA staging memory; it is not yet
 GPU texture residency or visible textured materials.
+
+
+## Mobile optimization pass — fast cloud march and optional occlusion
+
+- The local volumetric cloud density now uses two 3D-noise octaves plus a
+  lightweight trigonometric domain warp instead of six 3D-noise evaluations
+  per ray sample.
+- Cloud integration is bounded to 8–14 adaptive samples per sky pixel.
+- City occlusion-query proxy draws are disabled by default on mobile. Existing
+  frustum culling, terrain LOD, and city distance LOD remain active.
+- To compare the query path against the mobile default, launch with
+  `QORVEXA_OCCLUSION=1`. This is an A/B switch, not a guarantee that queries
+  are faster on every GPU.
