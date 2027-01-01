@@ -225,3 +225,28 @@ This is a procedural PBR foundation, not finished photorealism. High-resolution
 albedo/normal/roughness textures, shadow maps, image-based lighting, HDR bloom,
 true atmospheric scattering and animated foliage remain future renderer work.
 The current view vector is approximate and the sun direction is fixed.
+
+
+## Mobile performance pass — quality-preserving
+
+- GLSL shaders are compiled with glslc optimization enabled.
+- Release C++ builds use the compiler's high optimization level.
+- Vulkan physical-device selection now prefers discrete and integrated GPUs
+  over CPU software renderers when more than one compatible device is exposed.
+- The swapchain uses FIFO presentation and the surface's minimum image count
+  to avoid unnecessary queued frames and full-resolution image allocations.
+- The PBR shader, procedural material detail, geometry density, render
+  resolution and camera field of view are not reduced by this pass.
+
+Build a release configuration for optimized native code:
+
+```bash
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j8
+```
+
+This Linux/X11 optimization pass does not make the current Xlib renderer a
+native Android renderer. Native Android Vulkan surface/input support is still
+required for a direct Android application build. Actual GPU use depends on
+the Vulkan driver exposed by the runtime; Termux:X11/proot may expose only a
+CPU renderer.
