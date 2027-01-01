@@ -33,10 +33,18 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 - [x] Engine state tracking.
 - [x] Basic application configuration.
 - [x] Core logging.
-- [x] Frame counter and delta-time measurement.
 - [x] Continuous application loop.
 - [x] Keyboard shutdown using Q.
 - [x] Basic 60 Hz frame pacing.
+
+### Core V2 — Time System
+
+- [x] Dedicated time module using a monotonic clock.
+- [x] Delta time measurement.
+- [x] Total application runtime.
+- [x] Frame counter.
+- [x] Frames-per-second sampling.
+- [x] Engine accessors for timing information.
 
 ### Not implemented yet
 
