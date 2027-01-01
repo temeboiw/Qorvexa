@@ -96,34 +96,6 @@ Mat4 Multiply(const Mat4& a, const Mat4& b)
     return result;
 }
 
-Mat4 RotationX(float angle)
-{
-    Mat4 result{};
-    const float c = std::cos(angle);
-    const float s = std::sin(angle);
-    result.value[0] = 1.0f;
-    result.value[5] = c;
-    result.value[6] = s;
-    result.value[9] = -s;
-    result.value[10] = c;
-    result.value[15] = 1.0f;
-    return result;
-}
-
-Mat4 RotationY(float angle)
-{
-    Mat4 result{};
-    const float c = std::cos(angle);
-    const float s = std::sin(angle);
-    result.value[0] = c;
-    result.value[2] = -s;
-    result.value[5] = 1.0f;
-    result.value[8] = s;
-    result.value[10] = c;
-    result.value[15] = 1.0f;
-    return result;
-}
-
 Mat4 Perspective(float aspect, float fov_degrees)
 {
     constexpr float near_plane = 0.1f;
@@ -2800,8 +2772,12 @@ struct VulkanRenderer::Impl {
                 largest_local_heap=std::max<std::uint64_t>(largest_local_heap,
                     memory_properties.memoryHeaps[heap].size);
         }
+        // Keep a conservative fraction of the reported local heap, but allow
+        // this larger open-world build to use up to 320 MiB on capable phones.
+        // The previous 256 MiB ceiling rejected the measured 258 MiB world
+        // before Vulkan even attempted its three geometry-buffer allocations.
         world_memory_budget=largest_local_heap>0
-            ? std::min<std::uint64_t>(256ull*1024ull*1024ull,
+            ? std::min<std::uint64_t>(320ull*1024ull*1024ull,
                 std::max<std::uint64_t>(32ull*1024ull*1024ull,largest_local_heap/3ull))
             : 128ull*1024ull*1024ull;
         const std::uint64_t world_bytes=
@@ -3403,7 +3379,8 @@ struct VulkanRenderer::Impl {
             return false;
         }
 
-        VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
+        VkPresentInfoKHR present{};
+        present.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         present.waitSemaphoreCount = 1;
         present.pWaitSemaphores = &render_finished;
         present.swapchainCount = 1;
