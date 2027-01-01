@@ -1361,8 +1361,27 @@ struct VulkanRenderer::Impl {
         };
         for(const CityStyle& city:cities) {
             const int half=city.blocks/2;
+            const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
+            const std::array<float,3> asphalt{0.075f,0.082f,0.088f};
+            // A connected orthogonal street grid with wide avenues between lots.
+            for(int road=-half;road<half;++road) {
+                const float roadX=city.x+(road+0.5f)*city.spacing;
+                const float roadZ=city.z+(road+0.5f)*city.spacing;
+                const float roadYx=terrain_height(roadX,city.z)+0.65f;
+                const float roadYz=terrain_height(city.x,roadZ)+0.65f;
+                add_quad({roadX-14.0f,roadYx,city.z-cityHalf},
+                         {roadX+14.0f,roadYx,city.z-cityHalf},
+                         {roadX+14.0f,roadYx,city.z+cityHalf},
+                         {roadX-14.0f,roadYx,city.z+cityHalf},asphalt);
+                add_quad({city.x-cityHalf,roadYz,roadZ-14.0f},
+                         {city.x+cityHalf,roadYz,roadZ-14.0f},
+                         {city.x+cityHalf,roadYz,roadZ+14.0f},
+                         {city.x-cityHalf,roadYz,roadZ+14.0f},asphalt);
+            }
             for(int gz=-half;gz<=half;++gz) {
                 for(int gx=-half;gx<=half;++gx) {
+                    // Keep the starting plaza clear around the spawn point.
+                    if(city.kind==0 && std::abs(gx)<=1 && std::abs(gz)<=1) continue;
                     const float lotX=city.x+gx*city.spacing;
                     const float lotZ=city.z+gz*city.spacing;
                     const float seed=std::sin((gx+31)*12.9898f+(gz-17)*78.233f+city.kind*19.19f);
@@ -1373,8 +1392,8 @@ struct VulkanRenderer::Impl {
                     else if(city.kind==1 && radial<3.0f) height=32.0f+variation*105.0f;
                     else if(city.kind==2 && radial<2.5f) height=25.0f+variation*82.0f;
                     else if(radial<6.0f) height+=variation*42.0f;
-                    const float width=city.spacing*(0.47f+variation*0.12f);
-                    const float depth=city.spacing*(0.48f+(1.0f-variation)*0.10f);
+                    const float width=city.spacing*(0.72f+variation*0.08f);
+                    const float depth=city.spacing*(0.72f+(1.0f-variation)*0.08f);
                     const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
                     const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
                     const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
