@@ -1697,149 +1697,8 @@ struct VulkanRenderer::Impl {
                         u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],
                         u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]});
                 }
-                const float half_width=road_width*0.5f;
-                const auto point_y=[&](const std::array<float,2>& p) {
-                    return terrain_height(p[0],p[1])+0.82f;
-                };
-                for(std::size_t i=0;i+1<path.points.size();++i) {
-                    const auto& a=path.points[i];
-                    const auto& b=path.points[i+1];
-                    const float dx=b[0]-a[0], dz=b[1]-a[1];
-                    const float length=std::max(std::sqrt(dx*dx+dz*dz),0.001f);
-                    const float tx=dx/length, tz=dz/length;
-                    const float nx=-tz, nz=tx;
-                    const float y0=point_y(a), y1=point_y(b);
-                    const float overlap=0.16f;
-                    add_quad({a[0]+nx*half_width-tx*overlap,y0,a[1]+nz*half_width-tz*overlap},
-                             {b[0]+nx*half_width+tx*overlap,y1,b[1]+nz*half_width+tz*overlap},
-                             {b[0]-nx*half_width+tx*overlap,y1,b[1]-nz*half_width+tz*overlap},
-                             {a[0]-nx*half_width-tx*overlap,y0,a[1]-nz*half_width-tz*overlap},
-                             asphalt);
-
-                    // Raised continuous sidewalks and small curb strips run
-                    // along both sides of each curved carriageway.
-                    const float sidewalk_inner=half_width+0.18f;
-                    const float sidewalk_outer=half_width+2.45f;
-                    const float sidewalk_y0=y0+0.105f;
-                    const float sidewalk_y1=y1+0.105f;
-                    for(float side : {-1.0f,1.0f}) {
-                        const float ix=nx*side*sidewalk_inner;
-                        const float iz=nz*side*sidewalk_inner;
-                        const float ox=nx*side*sidewalk_outer;
-                        const float oz=nz*side*sidewalk_outer;
-                        add_quad({a[0]+ix-tx*overlap,sidewalk_y0,a[1]+iz-tz*overlap},
-                                 {b[0]+ix+tx*overlap,sidewalk_y1,b[1]+iz+tz*overlap},
-                                 {b[0]+ox+tx*overlap,sidewalk_y1,b[1]+oz+tz*overlap},
-                                 {a[0]+ox-tx*overlap,sidewalk_y0,a[1]+oz-tz*overlap},
-                                 {0.48f,0.48f,0.45f});
-                        const float curb_inner=half_width-0.05f;
-                        const float curb_outer=half_width+0.22f;
-                        add_quad({a[0]+nx*side*curb_inner,y0+0.09f,a[1]+nz*side*curb_inner},
-                                 {b[0]+nx*side*curb_inner,y1+0.09f,b[1]+nz*side*curb_inner},
-                                 {b[0]+nx*side*curb_outer,y1+0.09f,b[1]+nz*side*curb_outer},
-                                 {a[0]+nx*side*curb_outer,y0+0.09f,a[1]+nz*side*curb_outer},
-                                 {0.67f,0.66f,0.61f});
-                    }
-
-                    // Explicit directional lane-centre paths. The two
-                    // directions are separated by a centre divider.
-                    for(int direction=0;direction<2;++direction) {
-                        const float sign=direction==0?1.0f:-1.0f;
-                        const float lane_offset=sign*road_width*0.25f;
-                        RoadLaneSegment lane{};
-                        const std::array<float,3> lane_a{
-                            a[0]+nx*lane_offset,y0+0.035f,a[1]+nz*lane_offset};
-                        const std::array<float,3> lane_b{
-                            b[0]+nx*lane_offset,y1+0.035f,b[1]+nz*lane_offset};
-                        lane.start=direction==0?lane_a:lane_b;
-                        lane.end=direction==0?lane_b:lane_a;
-                        lane.tangent={tx*sign,0.0f,tz*sign};
-                        lane.width=std::min(3.5f,road_width*0.25f);
-                        lane.speed_limit_mps=city.group==0?13.9f:
-                            (city.group==3?16.7f:15.3f);
-                        lane.road_id=path.id;
-                        lane.direction=static_cast<std::uint8_t>(direction);
-                        road_lane_segments.push_back(lane);
-                    }
-
-                    // Continuous white edge lines and broken yellow centre
-                    // markings make the road's usable carriageway legible.
-                    const float edge_offset=half_width-0.62f;
-                    const float mark_width=0.13f;
-                    for(float side : {-1.0f,1.0f}) {
-                        const float ox=nx*side*edge_offset;
-                        const float oz=nz*side*edge_offset;
-                        const float mx=-tz*mark_width*0.5f;
-                        const float mz=tx*mark_width*0.5f;
-                        add_quad({a[0]+ox+mx,y0+0.045f,a[1]+oz+mz},
-                                 {b[0]+ox+mx,y1+0.045f,b[1]+oz+mz},
-                                 {b[0]+ox-mx,y1+0.045f,b[1]+oz-mz},
-                                 {a[0]+ox-mx,y0+0.045f,a[1]+oz-mz},
-                                 {0.82f,0.82f,0.73f});
-                    }
-                    if((i%8)<4) {
-                        const float mx=nx*mark_width*0.5f;
-                        const float mz=nz*mark_width*0.5f;
-                        add_quad({a[0]+mx,y0+0.05f,a[1]+mz},
-                                 {b[0]+mx,y1+0.05f,b[1]+mz},
-                                 {b[0]-mx,y1+0.05f,b[1]-mz},
-                                 {a[0]-mx,y0+0.05f,a[1]-mz},
-                                 {0.92f,0.72f,0.20f});
-                    }
-                }
-                // Streetlights sit just outside the sidewalks at regular
-                // intervals. Crossed pole faces keep slim posts visible.
-                for(int sample=16;sample<80;sample+=32) {
-                    const auto& p=path.points[static_cast<std::size_t>(sample)];
-                    const auto& before=path.points[static_cast<std::size_t>(sample-1)];
-                    const auto& after=path.points[static_cast<std::size_t>(sample+1)];
-                    const float dx=after[0]-before[0], dz=after[1]-before[1];
-                    const float inv=1.0f/std::max(std::sqrt(dx*dx+dz*dz),0.001f);
-                    const float nx=-dz*inv, nz=dx*inv;
-                    const float base_y=point_y(p)+0.12f;
-                    for(float side : {-1.0f,1.0f}) {
-                        const float lx=p[0]+nx*side*(half_width+3.1f);
-                        const float lz=p[1]+nz*side*(half_width+3.1f);
-                        const float pole_top=base_y+5.8f;
-                        const std::array<float,3> pole{0.20f,0.21f,0.22f};
-                        add_quad({lx-0.075f,base_y,lz},{lx+0.075f,base_y,lz},
-                                 {lx+0.075f,pole_top,lz},{lx-0.075f,pole_top,lz},pole);
-                        add_quad({lx,base_y,lz-0.075f},{lx,base_y,lz+0.075f},
-                                 {lx,pole_top,lz+0.075f},{lx,pole_top,lz-0.075f},pole);
-                        const float arm_x=p[0]-nx*side*0.8f;
-                        const float arm_z=p[1]-nz*side*0.8f;
-                        add_quad({lx,pole_top-0.12f,lz},{arm_x,pole_top-0.12f,arm_z},
-                                 {arm_x,pole_top+0.04f,arm_z},{lx,pole_top+0.04f,lz},
-                                 {0.20f,0.21f,0.22f});
-                        add_emissive_quad({arm_x-0.42f,pole_top-0.05f,arm_z-0.22f},
-                                          {arm_x+0.42f,pole_top-0.05f,arm_z-0.22f},
-                                          {arm_x+0.42f,pole_top+0.10f,arm_z+0.22f},
-                                          {arm_x-0.42f,pole_top+0.10f,arm_z+0.22f},
-                                          {0.95f,0.83f,0.58f},0.0f);
-                    }
-                }
-                // Circular asphalt caps close open road ends cleanly.
-                const auto add_cap=[&](const std::array<float,2>& center) {
-                    const float y=point_y(center)+0.012f;
-                    const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
-                    vertices.push_back({{center[0],y,center[1]},
-                                        {asphalt[0],asphalt[1],asphalt[2]}});
-                    constexpr int cap_steps=20;
-                    for(int k=0;k<=cap_steps;++k) {
-                        const float angle=2.0f*pi*k/cap_steps;
-                        vertices.push_back({{center[0]+std::cos(angle)*half_width,
-                                             y,
-                                             center[1]+std::sin(angle)*half_width},
-                                            {asphalt[0],asphalt[1],asphalt[2]}});
-                    }
-                    for(int k=0;k<cap_steps;++k) {
-                        indices.insert(indices.end(),{base,base+2u+
-                            static_cast<std::uint32_t>(k),base+1u+
-                            static_cast<std::uint32_t>(k)});
-                    }
-                };
-                add_cap(path.points.front());
-                add_cap(path.points.back());
+                // Roads are collected first. Their geometry is emitted only
+                // after every crossing has been found and clipped.
                 road_paths.push_back(std::move(path));
             };
             const float span=cityHalf*0.96f;
@@ -2002,6 +1861,142 @@ struct VulkanRenderer::Impl {
                         }
                     }
                 }
+            }
+
+            // Clip every road, sidewalk, curb, lane record and marking
+            // against the same junction stop zones. This prevents ribbons
+            // and painted lines from continuing through an intersection.
+            const auto inside_junction=[&](float x,float z,float extra=1.8f) {
+                for(const Junction& j:junctions) {
+                    const float dx=x-j.position[0],dz=z-j.position[1];
+                    const float stop=j.radius+extra;
+                    if(dx*dx+dz*dz<stop*stop) return true;
+                }
+                return false;
+            };
+            for(const RoadPath& path:road_paths) {
+                const float half_width=path.width*0.5f;
+                const auto point_y=[&](const std::array<float,2>& p) {
+                    return terrain_height(p[0],p[1])+0.82f;
+                };
+                for(std::size_t i=0;i+1<path.points.size();++i) {
+                    const auto& a=path.points[i];
+                    const auto& b=path.points[i+1];
+                    const float mid_x=(a[0]+b[0])*0.5f;
+                    const float mid_z=(a[1]+b[1])*0.5f;
+                    if(inside_junction(mid_x,mid_z,2.2f)) continue;
+                    const float dx=b[0]-a[0], dz=b[1]-a[1];
+                    const float length=std::max(std::sqrt(dx*dx+dz*dz),0.001f);
+                    const float tx=dx/length, tz=dz/length;
+                    const float nx=-tz, nz=tx;
+                    const float y0=point_y(a), y1=point_y(b);
+                    const float overlap=0.12f;
+                    add_quad({a[0]+nx*half_width-tx*overlap,y0,a[1]+nz*half_width-tz*overlap},
+                             {b[0]+nx*half_width+tx*overlap,y1,b[1]+nz*half_width+tz*overlap},
+                             {b[0]-nx*half_width+tx*overlap,y1,b[1]-nz*half_width+tz*overlap},
+                             {a[0]-nx*half_width-tx*overlap,y0,a[1]-nz*half_width-tz*overlap},
+                             asphalt);
+                    const float sidewalk_inner=half_width+0.18f;
+                    const float sidewalk_outer=half_width+2.45f;
+                    for(float side:{-1.0f,1.0f}) {
+                        const float ix=nx*side*sidewalk_inner,iz=nz*side*sidewalk_inner;
+                        const float ox=nx*side*sidewalk_outer,oz=nz*side*sidewalk_outer;
+                        add_quad({a[0]+ix-tx*overlap,y0+0.105f,a[1]+iz-tz*overlap},
+                                 {b[0]+ix+tx*overlap,y1+0.105f,b[1]+iz+tz*overlap},
+                                 {b[0]+ox+tx*overlap,y1+0.105f,b[1]+oz+tz*overlap},
+                                 {a[0]+ox-tx*overlap,y0+0.105f,a[1]+oz-tz*overlap},
+                                 {0.48f,0.48f,0.45f});
+                        const float curb_inner=half_width-0.05f;
+                        const float curb_outer=half_width+0.22f;
+                        add_quad({a[0]+nx*side*curb_inner,y0+0.09f,a[1]+nz*side*curb_inner},
+                                 {b[0]+nx*side*curb_inner,y1+0.09f,b[1]+nz*side*curb_inner},
+                                 {b[0]+nx*side*curb_outer,y1+0.09f,b[1]+nz*side*curb_outer},
+                                 {a[0]+nx*side*curb_outer,y0+0.09f,a[1]+nz*side*curb_outer},
+                                 {0.67f,0.66f,0.61f});
+                    }
+                    for(int direction=0;direction<2;++direction) {
+                        const float sign=direction==0?1.0f:-1.0f;
+                        const float lane_offset=sign*path.width*0.25f;
+                        RoadLaneSegment lane{};
+                        const std::array<float,3> lane_a{a[0]+nx*lane_offset,y0+0.035f,a[1]+nz*lane_offset};
+                        const std::array<float,3> lane_b{b[0]+nx*lane_offset,y1+0.035f,b[1]+nz*lane_offset};
+                        lane.start=direction==0?lane_a:lane_b;
+                        lane.end=direction==0?lane_b:lane_a;
+                        lane.tangent={tx*sign,0.0f,tz*sign};
+                        lane.width=std::min(3.5f,path.width*0.25f);
+                        lane.speed_limit_mps=city.group==0?13.9f:(city.group==3?16.7f:15.3f);
+                        lane.road_id=path.id;
+                        lane.direction=static_cast<std::uint8_t>(direction);
+                        road_lane_segments.push_back(lane);
+                    }
+                    const float edge_offset=half_width-0.62f;
+                    const float mark_width=0.13f;
+                    for(float side:{-1.0f,1.0f}) {
+                        const float ox=nx*side*edge_offset,oz=nz*side*edge_offset;
+                        const float mx=-tz*mark_width*0.5f,mz=tx*mark_width*0.5f;
+                        add_quad({a[0]+ox+mx,y0+0.045f,a[1]+oz+mz},
+                                 {b[0]+ox+mx,y1+0.045f,b[1]+oz+mz},
+                                 {b[0]+ox-mx,y1+0.045f,b[1]+oz-mz},
+                                 {a[0]+ox-mx,y0+0.045f,a[1]+oz-mz},
+                                 {0.82f,0.82f,0.73f});
+                    }
+                    if((i%8)<4) {
+                        const float mx=nx*mark_width*0.5f,mz=nz*mark_width*0.5f;
+                        add_quad({a[0]+mx,y0+0.05f,a[1]+mz},
+                                 {b[0]+mx,y1+0.05f,b[1]+mz},
+                                 {b[0]-mx,y1+0.05f,b[1]-mz},
+                                 {a[0]-mx,y0+0.05f,a[1]-mz},
+                                 {0.92f,0.72f,0.20f});
+                    }
+                }
+                // Place streetlights only on unobstructed road sections.
+                for(int sample=16;sample<80;sample+=32) {
+                    const auto& p=path.points[static_cast<std::size_t>(sample)];
+                    if(inside_junction(p[0],p[1],half_width+8.0f)) continue;
+                    const auto& before=path.points[static_cast<std::size_t>(sample-1)];
+                    const auto& after=path.points[static_cast<std::size_t>(sample+1)];
+                    const float dx=after[0]-before[0],dz=after[1]-before[1];
+                    const float inv=1.0f/std::max(std::sqrt(dx*dx+dz*dz),0.001f);
+                    const float nx=-dz*inv,nz=dx*inv;
+                    const float base_y=point_y(p)+0.12f;
+                    for(float side:{-1.0f,1.0f}) {
+                        const float lx=p[0]+nx*side*(half_width+3.1f);
+                        const float lz=p[1]+nz*side*(half_width+3.1f);
+                        const float pole_top=base_y+5.8f;
+                        const std::array<float,3> pole{0.20f,0.21f,0.22f};
+                        add_quad({lx-0.075f,base_y,lz},{lx+0.075f,base_y,lz},
+                                 {lx+0.075f,pole_top,lz},{lx-0.075f,pole_top,lz},pole);
+                        add_quad({lx,base_y,lz-0.075f},{lx,base_y,lz+0.075f},
+                                 {lx,pole_top,lz+0.075f},{lx,pole_top,lz-0.075f},pole);
+                        const float arm_x=p[0]-nx*side*0.8f,arm_z=p[1]-nz*side*0.8f;
+                        add_quad({lx,pole_top-0.12f,lz},{arm_x,pole_top-0.12f,arm_z},
+                                 {arm_x,pole_top+0.04f,arm_z},{lx,pole_top+0.04f,lz},
+                                 {0.20f,0.21f,0.22f});
+                        add_emissive_quad({arm_x-0.42f,pole_top-0.05f,arm_z-0.22f},
+                                          {arm_x+0.42f,pole_top-0.05f,arm_z-0.22f},
+                                          {arm_x+0.42f,pole_top+0.10f,arm_z+0.22f},
+                                          {arm_x-0.42f,pole_top+0.10f,arm_z+0.22f},
+                                          {0.95f,0.83f,0.58f},0.0f);
+                    }
+                }
+                const auto add_cap=[&](const std::array<float,2>& center) {
+                    if(inside_junction(center[0],center[1],half_width+1.0f)) return;
+                    const float y=point_y(center)+0.012f;
+                    const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
+                    vertices.push_back({{center[0],y,center[1]},{asphalt[0],asphalt[1],asphalt[2]}});
+                    constexpr int cap_steps=20;
+                    for(int k=0;k<=cap_steps;++k) {
+                        const float angle=2.0f*pi*k/cap_steps;
+                        vertices.push_back({{center[0]+std::cos(angle)*half_width,y,
+                                             center[1]+std::sin(angle)*half_width},
+                                            {asphalt[0],asphalt[1],asphalt[2]}});
+                    }
+                    for(int k=0;k<cap_steps;++k)
+                        indices.insert(indices.end(),{base,base+2u+static_cast<std::uint32_t>(k),
+                                                       base+1u+static_cast<std::uint32_t>(k)});
+                };
+                add_cap(path.points.front());
+                add_cap(path.points.back());
             }
 
             for(std::size_t junction_index=0;junction_index<junctions.size();++junction_index) {
