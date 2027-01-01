@@ -60,6 +60,7 @@ elseif(UNIX AND NOT APPLE)
 
     target_sources(Qorvexa PRIVATE
         engine/graphics/vulkan/VulkanRenderer.cpp
+        engine/graphics/vulkan/TextureStreamer.cpp
     )
     add_dependencies(Qorvexa QorvexaShaders)
 
