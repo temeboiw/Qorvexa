@@ -417,3 +417,10 @@ This is a procedural planetary-scale game world, not a full astronomical simulat
 - Reworked the orbital cloud deck with continuous spherical multi-frequency noise, avoiding the obvious square/checker pattern.
 - Added more natural cloud shadow and sunlight colour variation while keeping the planet's coastlines and ocean visible through cloud gaps.
 
+
+
+## Graphics V16 — Dense global cloud coverage
+
+- Increased the coverage of the local volumetric cloud field substantially, producing a much fuller sky with fewer large clear gaps.
+- Increased cloud optical density so overlapping cloud masses read as a deep, layered cloudscape.
+- Increased orbital cloud coverage and opacity while retaining enough breaks to reveal the continents and oceans beneath.
