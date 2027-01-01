@@ -250,6 +250,44 @@ float geometrySmith(vec3 N, vec3 V, vec3 L, float r) {
            geometrySchlickGGX(max(dot(N,L),0.0),r);
 }
 
+// Integrate participating media between the camera and the shaded surface.
+// Density falls with altitude and is modulated by low-frequency 3D noise,
+// producing depth-dependent fog banks rather than a distance-only colour lerp.
+vec3 integrateVolumetricFog(vec3 surfaceColour, vec3 rayOrigin, vec3 rayEnd) {
+    vec3 rayVector = rayEnd - rayOrigin;
+    float rayLength = length(rayVector);
+    if (rayLength < 0.5) return surfaceColour;
+
+    vec3 rayDirection = rayVector / rayLength;
+    const int FOG_STEPS = 12;
+    float stepLength = rayLength / float(FOG_STEPS);
+    float transmittance = 1.0;
+    vec3 inScattering = vec3(0.0);
+    float sunPhase = pow(max(dot(rayDirection, SUN_DIRECTION), 0.0), 10.0);
+    vec3 fogColour = vec3(0.57, 0.69, 0.79) +
+                     vec3(1.0, 0.58, 0.34) * sunPhase * 0.20;
+
+    for (int i = 0; i < FOG_STEPS; ++i) {
+        float t = (float(i) + 0.5) / float(FOG_STEPS);
+        vec3 samplePosition = rayOrigin + rayVector * t;
+        float altitude = max(samplePosition.y, 0.0);
+        float verticalFalloff = exp(-altitude / 1550.0);
+        vec3 noisePosition = samplePosition * 0.00115 +
+                             vec3(pushData.cameraTime.w * 0.006, 0.0,
+                                  -pushData.cameraTime.w * 0.003);
+        float weatherNoise = noise3(noisePosition);
+        float density = 0.00034 * verticalFalloff *
+                        (0.72 + 0.56 * weatherNoise);
+        float stepTransmittance = exp(-density * stepLength);
+        float stepScattering = transmittance * (1.0 - stepTransmittance);
+        inScattering += fogColour * stepScattering;
+        transmittance *= stepTransmittance;
+        if (transmittance < 0.015) break;
+    }
+
+    return surfaceColour * transmittance + inScattering;
+}
+
 vec3 aces(vec3 c) {
     return clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14),0.0,1.0);
 }
@@ -394,22 +432,8 @@ void main() {
     float skyFill = mix(0.22,0.42,clamp(N.y*0.5+0.5,0.0,1.0));
     vec3 ambient = base*vec3(0.22,0.34,0.48)*skyFill;
 
-    float distanceToCamera =
-        length(worldPosition-pushData.cameraTime.xyz);
-    float haze = 1.0-exp(-distanceToCamera*0.0065);
-    haze = clamp(haze,0.0,0.62);
-    float viewElevation =
-        normalize(worldPosition-pushData.cameraTime.xyz).y;
-    vec3 fogColor = mix(
-        vec3(0.59,0.72,0.82),
-        vec3(0.31,0.49,0.75),
-        smoothstep(0.02,0.75,viewElevation)
-    );
-    float sunFog = pow(max(dot(
-        normalize(worldPosition-pushData.cameraTime.xyz),
-        SUN_DIRECTION),0.0),8.0);
-    fogColor += vec3(1.0,0.55,0.28)*sunFog*0.12;
-
-    vec3 color = mix(direct+ambient,fogColor,haze);
-    outColor = vec4(aces(color),1.0);
+    vec3 surfaceColour = direct + ambient;
+    vec3 foggedColour = integrateVolumetricFog(
+        surfaceColour, pushData.cameraTime.xyz, worldPosition);
+    outColor = vec4(aces(foggedColour),1.0);
 }
