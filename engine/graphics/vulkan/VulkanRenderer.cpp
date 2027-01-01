@@ -255,11 +255,13 @@ struct VulkanRenderer::Impl {
 
     float rotation = 0.0f;
     float field_of_view = 75.0f;
-    std::array<float, 3> camera_position{0.0f, 2.4f, 7.0f};
+    std::array<float, 3> camera_position{0.0f, 1.72f, 10.0f};
     float camera_yaw = 0.0f;
     float camera_pitch = -0.22f;
-    std::uint32_t grid_first_index = 0;
-    std::uint32_t grid_index_count = 0;
+    float vertical_velocity = 0.0f;
+    bool camera_grounded = true;
+    std::uint32_t world_first_index = 0;
+    std::uint32_t world_index_count = 0;
     std::uint32_t joystick_base_first_index = 0;
     std::uint32_t joystick_base_index_count = 0;
     std::uint32_t joystick_thumb_first_index = 0;
@@ -1005,43 +1007,169 @@ struct VulkanRenderer::Impl {
 
         std::vector<Vertex> vertices(CubeVertices.begin(), CubeVertices.end());
         std::vector<std::uint16_t> indices(CubeIndices.begin(), CubeIndices.end());
-        grid_first_index = static_cast<std::uint32_t>(indices.size());
+        world_first_index = static_cast<std::uint32_t>(indices.size());
 
-        constexpr int grid_extent = 20;
-        constexpr float grid_y = -1.12f;
-        constexpr float half_width = 0.012f;
-        auto add_grid_quad = [&](float x0, float z0, float x1, float z1,
-                                 const std::array<float, 3>& color) {
+        auto add_triangle = [&](const std::array<float,3>& a,
+                                const std::array<float,3>& b,
+                                const std::array<float,3>& d,
+                                const std::array<float,3>& color_a,
+                                const std::array<float,3>& color_b,
+                                const std::array<float,3>& color_d) {
             const auto base = static_cast<std::uint16_t>(vertices.size());
-            if (x0 == x1) {
-                vertices.push_back({{x0-half_width,grid_y,z0},{color[0],color[1],color[2]}});
-                vertices.push_back({{x0+half_width,grid_y,z0},{color[0],color[1],color[2]}});
-                vertices.push_back({{x1+half_width,grid_y,z1},{color[0],color[1],color[2]}});
-                vertices.push_back({{x1-half_width,grid_y,z1},{color[0],color[1],color[2]}});
-            } else {
-                vertices.push_back({{x0,grid_y,z0-half_width},{color[0],color[1],color[2]}});
-                vertices.push_back({{x0,grid_y,z0+half_width},{color[0],color[1],color[2]}});
-                vertices.push_back({{x1,grid_y,z1+half_width},{color[0],color[1],color[2]}});
-                vertices.push_back({{x1,grid_y,z1-half_width},{color[0],color[1],color[2]}});
-            }
-            indices.insert(indices.end(), {
-                base, static_cast<std::uint16_t>(base+1),
-                static_cast<std::uint16_t>(base+2), base,
-                static_cast<std::uint16_t>(base+2),
-                static_cast<std::uint16_t>(base+3)});
+            vertices.push_back({{a[0],a[1],a[2]},{color_a[0],color_a[1],color_a[2]}});
+            vertices.push_back({{b[0],b[1],b[2]},{color_b[0],color_b[1],color_b[2]}});
+            vertices.push_back({{d[0],d[1],d[2]},{color_d[0],color_d[1],color_d[2]}});
+            indices.insert(indices.end(), {base,static_cast<std::uint16_t>(base+1),
+                                           static_cast<std::uint16_t>(base+2)});
+        };
+        auto add_quad = [&](const std::array<float,3>& a,
+                            const std::array<float,3>& b,
+                            const std::array<float,3>& d,
+                            const std::array<float,3>& e,
+                            const std::array<float,3>& color) {
+            add_triangle(a,b,d,color,color,color);
+            add_triangle(a,d,e,color,color,color);
         };
 
-        for (int line = -grid_extent; line <= grid_extent; ++line) {
-            const float p = static_cast<float>(line);
-            const std::array<float,3> neutral{0.20f,0.25f,0.33f};
-            add_grid_quad(p, -static_cast<float>(grid_extent),
-                          p, static_cast<float>(grid_extent),
-                          line == 0 ? std::array<float,3>{0.95f,0.25f,0.25f} : neutral);
-            add_grid_quad(-static_cast<float>(grid_extent), p,
-                          static_cast<float>(grid_extent), p,
-                          line == 0 ? std::array<float,3>{0.25f,0.65f,1.0f} : neutral);
+        // Tropical ocean: a broad blue surface surrounding the island.
+        const std::array<float,3> ocean_color{0.035f,0.34f,0.48f};
+        add_quad({-120.0f,-0.28f,-120.0f},{120.0f,-0.28f,-120.0f},
+                 {120.0f,-0.28f,120.0f},{-120.0f,-0.28f,120.0f},ocean_color);
+
+        // Raised sandy island with a green interior and a gently irregular shore.
+        constexpr int island_segments = 96;
+        constexpr int island_rings = 18;
+        constexpr float island_radius = 16.0f;
+        std::vector<std::array<float,3>> island_points;
+        std::vector<std::array<float,3>> island_colors;
+        for (int ring=0; ring<=island_rings; ++ring) {
+            const float radial = static_cast<float>(ring)/island_rings;
+            for (int segment=0; segment<island_segments; ++segment) {
+                const float angle = 6.28318530718f*segment/island_segments;
+                const float shore_noise = 0.45f*std::sin(angle*5.0f)+
+                                          0.24f*std::sin(angle*11.0f+0.7f);
+                const float radius = radial*(island_radius+shore_noise);
+                const float x = std::cos(angle)*radius;
+                const float z = std::sin(angle)*radius;
+                const float height = 0.10f + 0.42f*(1.0f-radial) +
+                                     0.035f*std::sin(x*0.7f)*std::cos(z*0.55f);
+                island_points.push_back({x,height,z});
+                if (radial > 0.88f) island_colors.push_back({0.78f,0.65f,0.39f});
+                else if (radial > 0.78f) island_colors.push_back({0.48f,0.49f,0.24f});
+                else {
+                    const float variation=0.035f*std::sin(x*1.8f+z);
+                    island_colors.push_back({0.12f+variation,0.38f+variation,0.16f});
+                }
+            }
         }
-        grid_index_count = static_cast<std::uint32_t>(indices.size()) - grid_first_index;
+        const auto island_base=static_cast<std::uint16_t>(vertices.size());
+        for (std::size_t i=0;i<island_points.size();++i) {
+            const auto& p=island_points[i]; const auto& col=island_colors[i];
+            vertices.push_back({{p[0],p[1],p[2]},{col[0],col[1],col[2]}});
+        }
+        for (int ring=0;ring<island_rings;++ring) {
+            for (int segment=0;segment<island_segments;++segment) {
+                const auto a=static_cast<std::uint16_t>(island_base+ring*island_segments+segment);
+                const auto b=static_cast<std::uint16_t>(island_base+ring*island_segments+(segment+1)%island_segments);
+                const auto d=static_cast<std::uint16_t>(island_base+(ring+1)*island_segments+(segment+1)%island_segments);
+                const auto e=static_cast<std::uint16_t>(island_base+(ring+1)*island_segments+segment);
+                indices.insert(indices.end(),{a,b,d,a,d,e});
+            }
+        }
+
+        // Procedural palms: tapered, subtly curved ring-built trunks with
+        // segmented bark, a crown, curved rachises and dozens of tapered leaflets.
+        auto add_palm = [&](float root_x,float root_z,float scale,float phase) {
+            constexpr int trunk_sides=10;
+            constexpr int trunk_steps=12;
+            const float trunk_height=5.1f*scale;
+            const float lean_x=0.42f*scale*std::sin(phase);
+            const float lean_z=0.42f*scale*std::cos(phase);
+            const auto trunk_base=static_cast<std::uint16_t>(vertices.size());
+            for(int step=0;step<=trunk_steps;++step) {
+                const float t=static_cast<float>(step)/trunk_steps;
+                const float radius=(0.27f*(1.0f-t)+0.115f*t)*scale;
+                const float cx=root_x+lean_x*t*t;
+                const float cz=root_z+lean_z*t*t;
+                for(int side=0;side<trunk_sides;++side) {
+                    const float angle=6.28318530718f*side/trunk_sides;
+                    const float rib=0.92f+0.08f*std::sin(angle*3.0f+step*0.65f);
+                    const float shade=0.72f+0.20f*std::sin(angle*2.0f+step*0.9f);
+                    vertices.push_back({{cx+std::cos(angle)*radius*rib,
+                                         0.50f+t*trunk_height,
+                                         cz+std::sin(angle)*radius*rib},
+                                        {0.30f*shade,0.17f*shade,0.075f*shade}});
+                }
+            }
+            for(int step=0;step<trunk_steps;++step) {
+                for(int side=0;side<trunk_sides;++side) {
+                    const auto a=static_cast<std::uint16_t>(trunk_base+step*trunk_sides+side);
+                    const auto b=static_cast<std::uint16_t>(trunk_base+step*trunk_sides+(side+1)%trunk_sides);
+                    const auto d=static_cast<std::uint16_t>(trunk_base+(step+1)*trunk_sides+(side+1)%trunk_sides);
+                    const auto e=static_cast<std::uint16_t>(trunk_base+(step+1)*trunk_sides+side);
+                    indices.insert(indices.end(),{a,b,d,a,d,e});
+                }
+            }
+
+            const float crown_x=root_x+lean_x;
+            const float crown_y=0.50f+trunk_height;
+            const float crown_z=root_z+lean_z;
+            constexpr int fronds=11;
+            for(int frond=0;frond<fronds;++frond) {
+                const float angle=phase+6.28318530718f*frond/fronds;
+                const float dx=std::cos(angle), dz=std::sin(angle);
+                const float length=(3.0f+0.45f*std::sin(frond*4.1f+phase))*scale;
+                const float side_x=-dz, side_z=dx;
+                std::array<float,3> previous{crown_x,crown_y,crown_z};
+                for(int section=1;section<=12;++section) {
+                    const float t=static_cast<float>(section)/12.0f;
+                    const float sweep=length*t;
+                    const float arch=1.05f*scale*std::sin(t*3.14159265f)-1.48f*scale*t*t;
+                    const std::array<float,3> current{
+                        crown_x+dx*sweep,crown_y+arch,crown_z+dz*sweep};
+                    const float rachis_width=0.045f*scale*(1.0f-0.45f*t);
+                    add_quad({previous[0]-side_x*rachis_width,previous[1],previous[2]-side_z*rachis_width},
+                             {previous[0]+side_x*rachis_width,previous[1],previous[2]+side_z*rachis_width},
+                             {current[0]+side_x*rachis_width,current[1],current[2]+side_z*rachis_width},
+                             {current[0]-side_x*rachis_width,current[1],current[2]-side_z*rachis_width},
+                             {0.13f,0.39f,0.12f});
+                    previous=current;
+                }
+                // Paired narrow leaflets create the feathered silhouette of a palm frond.
+                for(int leaf=1;leaf<=13;++leaf) {
+                    const float t=0.12f+0.065f*leaf;
+                    const float sweep=length*t;
+                    const float arch=1.05f*scale*std::sin(t*3.14159265f)-1.48f*scale*t*t;
+                    const float blade_length=(0.78f*std::sin(t*3.14159265f)+0.12f)*scale;
+                    const std::array<float,3> root{
+                        crown_x+dx*sweep,crown_y+arch,crown_z+dz*sweep};
+                    const float droop=(0.16f+0.34f*t)*scale;
+                    for(int side_sign : {-1,1}) {
+                        const float side=static_cast<float>(side_sign);
+                        const std::array<float,3> tip{
+                            root[0]+side_x*blade_length*side+dx*0.20f*scale,
+                            root[1]-droop,
+                            root[2]+side_z*blade_length*side+dz*0.20f*scale};
+                        const std::array<float,3> edge{
+                            root[0]+side_x*blade_length*side*0.52f+dx*0.10f*scale,
+                            root[1]+0.035f*scale,
+                            root[2]+side_z*blade_length*side*0.52f+dz*0.10f*scale};
+                        const std::array<float,3> green_a{0.10f,0.34f,0.12f};
+                        const std::array<float,3> green_b{0.19f,0.52f,0.16f};
+                        const std::array<float,3> green_c{0.07f,0.25f,0.09f};
+                        add_triangle(root,edge,tip,green_a,green_b,green_c);
+                    }
+                }
+            }
+        };
+
+        add_palm(-8.0f,-5.5f,1.08f,0.2f);
+        add_palm(7.5f,-6.0f,1.00f,1.1f);
+        add_palm(-7.0f,6.0f,0.92f,2.0f);
+        add_palm(7.2f,5.8f,1.10f,2.8f);
+        add_palm(0.0f,-10.0f,0.88f,0.7f);
+
+        world_index_count = static_cast<std::uint32_t>(indices.size())-world_first_index;
 
         // Screen-space joystick base and thumb, rendered as a small HUD overlay.
         auto add_hud_circle = [&](float center_x, float center_y, float radius,
@@ -1082,7 +1210,7 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("Vulkan camera, grid platform, and rainbow cube resources ready.");
+        Logger::Info("Tropical island, ocean, five procedural palm trees, gravity, and rainbow cube ready.");
         return true;
     }
 
@@ -1133,12 +1261,39 @@ struct VulkanRenderer::Impl {
             move_x /= move_length;
             move_y /= move_length;
         }
-        for (int i=0;i<3;++i) {
-            camera_position[i] += right[i] * move_x * move_speed;
-            camera_position[i] += horizontal_forward[i] * move_y * move_speed;
+        camera_position[0] += right[0] * move_x * move_speed +
+                              horizontal_forward[0] * move_y * move_speed;
+        camera_position[2] += right[2] * move_x * move_speed +
+                              horizontal_forward[2] * move_y * move_speed;
+
+        // Gravity keeps the camera at eye height while grounded and lets it
+        // fall naturally after walking off the island into the surrounding sea.
+        const float radial_distance = std::sqrt(
+            camera_position[0]*camera_position[0] +
+            camera_position[2]*camera_position[2]);
+        const float island_edge = 16.0f +
+            0.45f*std::sin(std::atan2(camera_position[2],camera_position[0])*5.0f) +
+            0.24f*std::sin(std::atan2(camera_position[2],camera_position[0])*11.0f+0.7f);
+        const bool over_island = radial_distance < island_edge;
+        const float terrain_height = over_island
+            ? 0.10f + 0.42f*(1.0f-radial_distance/16.0f) : -0.28f;
+        constexpr float eye_height = 1.72f;
+        constexpr float gravity = 18.0f;
+        const float ground_eye_height = terrain_height + eye_height;
+        if (camera_position[1] > ground_eye_height + 0.015f) {
+            camera_grounded = false;
+            vertical_velocity -= gravity*dt;
+            camera_position[1] += vertical_velocity*dt;
+        } else {
+            camera_position[1] = ground_eye_height;
+            vertical_velocity = 0.0f;
+            camera_grounded = true;
         }
-        if (window.IsKeyDown(' ')) camera_position[1] += move_speed;
-        if (window.IsKeyDown('x')) camera_position[1] -= move_speed;
+        if (camera_position[1] < -7.0f) {
+            camera_position = {0.0f, 1.72f, 10.0f};
+            vertical_velocity = 0.0f;
+            camera_grounded = true;
+        }
         const Mat4 model = Multiply(RotationY(rotation), RotationX(rotation * 0.63f));
         const std::array<float, 3> direction{
             std::cos(camera_pitch) * std::sin(camera_yaw),
@@ -1181,8 +1336,8 @@ struct VulkanRenderer::Impl {
         vkCmdPushConstants(
             command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
             0, sizeof(Mat4), &grid_transform);
-        vkCmdDrawIndexed(command, grid_index_count, 1,
-                         grid_first_index, 0, 0);
+        vkCmdDrawIndexed(command, world_index_count, 1,
+                         world_first_index, 0, 0);
         vkCmdPushConstants(
             command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
             0, sizeof(Mat4), &transform);
