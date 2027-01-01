@@ -104,8 +104,6 @@ vec3 renderVolumetricClouds(vec3 direction, vec3 backgroundSky) {
     const float planetRadiusKm = 6371.0;
     const float cloudBaseKm = 1.8;
     const float cloudTopKm = 4.4;
-    const int marchSteps = 10;
-
     vec3 rayOrigin = vec3(0.0, planetRadiusKm + 0.00172, 0.0);
     float originProjection = dot(rayOrigin, direction);
 
@@ -136,6 +134,11 @@ vec3 renderVolumetricClouds(vec3 direction, vec3 backgroundSky) {
         return backgroundSky;
     }
 
+    // Use more samples for shallow rays, whose curved-shell path is longer.
+    // Overhead views stay cheaper; horizon clouds retain enough depth samples.
+    int marchSteps = int(clamp(
+        ceil((marchEnd - marchStart) / 1.3), 8.0, 24.0
+    ));
     float stepLength = (marchEnd - marchStart) / float(marchSteps);
     float transmittance = 1.0;
     vec3 scatteredLight = vec3(0.0);
