@@ -333,21 +333,12 @@ void Window::PollEvents()
             const float ty=static_cast<float>(event.xbutton.y);
             const float nx=tx/static_cast<float>(std::max(1u,width_));
             const float ny=ty/static_cast<float>(std::max(1u,height_));
-            const bool control_column=nx>0.70f && ny>0.43f;
+            const bool control_column=nx>0.70f && ny>0.07f && ny<0.94f;
             if(control_column) {
-                if(ny<0.61f) linux_->touch_flight_pressed=true;
-                else if(ny<0.75f) linux_->touch_rise=true;
-                else linux_->touch_descend=true;
-                linux_->touch_active=false;
-                linux_->touch_look_mode=false;
-                linux_->touch_boost=(nx<0.86f && ny>0.77f);
-                if(nx<0.86f && ny>0.77f) {
-                    linux_->touch_descend=false;
-                }
-                continue;
-            }
-            if(nx>0.48f && nx<0.68f && ny>0.77f) {
-                linux_->touch_boost=true;
+                if(ny<0.28f) linux_->touch_flight_pressed=true;
+                else if(ny<0.50f) linux_->touch_rise=true;
+                else if(ny<0.73f) linux_->touch_descend=true;
+                else linux_->touch_boost=true;
                 linux_->touch_active=false;
                 linux_->touch_look_mode=false;
                 continue;
