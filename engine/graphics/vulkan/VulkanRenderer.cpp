@@ -247,8 +247,8 @@ bool HasDeviceExtension(VkPhysicalDevice device, const char* requested)
 
 struct VulkanRenderer::Impl {
     struct TerrainDraw {
-        std::uint32_t first_index = 0;
-        std::uint32_t index_count = 0;
+        std::array<std::uint32_t,4> first_index{};
+        std::array<std::uint32_t,4> index_count{};
         std::array<float,3> center{};
         float radius = 0.0f;
     };
@@ -1219,21 +1219,27 @@ struct VulkanRenderer::Impl {
         for(int ring_block=0;ring_block<island_rings/ring_chunk;++ring_block) {
             for(int segment_block=0;
                 segment_block<island_segments/segment_chunk;++segment_block) {
-                const std::uint32_t first=static_cast<std::uint32_t>(indices.size());
                 const int ring_begin=ring_block*ring_chunk;
                 const int ring_end=ring_begin+ring_chunk;
                 const int segment_begin=segment_block*segment_chunk;
                 const int segment_end=segment_begin+segment_chunk;
-                for(int ring=ring_begin;ring<ring_end;++ring) {
-                    for(int segment=segment_begin;segment<segment_end;++segment) {
-                        const std::uint32_t a=island_base+ring*island_segments+segment;
-                        const std::uint32_t b=island_base+ring*island_segments+
-                            (segment+1)%island_segments;
-                        const std::uint32_t d=island_base+(ring+1)*island_segments+
-                            (segment+1)%island_segments;
-                        const std::uint32_t e=island_base+(ring+1)*island_segments+segment;
-                        indices.insert(indices.end(),{a,b,d,a,d,e});
+                TerrainDraw draw{};
+                for(int lod=0;lod<4;++lod) {
+                    const int stride=1<<lod;
+                    draw.first_index[lod]=static_cast<std::uint32_t>(indices.size());
+                    for(int ring=ring_begin;ring<ring_end;ring+=stride) {
+                        for(int segment=segment_begin;segment<segment_end;segment+=stride) {
+                            const std::uint32_t a=island_base+ring*island_segments+segment;
+                            const std::uint32_t b=island_base+ring*island_segments+
+                                segment+stride;
+                            const std::uint32_t d=island_base+(ring+stride)*island_segments+
+                                segment+stride;
+                            const std::uint32_t e=island_base+(ring+stride)*island_segments+segment;
+                            indices.insert(indices.end(),{a,b,d,a,d,e});
+                        }
                     }
+                    draw.index_count[lod]=
+                        static_cast<std::uint32_t>(indices.size())-draw.first_index[lod];
                 }
                 const float r0=island_radius*std::pow(
                     static_cast<float>(ring_begin)/island_rings,1.72f);
@@ -1246,13 +1252,10 @@ struct VulkanRenderer::Impl {
                 const float radial_half=(r1-r0)*0.5f;
                 const float arc_half=r1*std::sin(
                     pi*segment_chunk/static_cast<float>(island_segments));
-                terrain_draws.push_back({
-                    first,
-                    static_cast<std::uint32_t>(indices.size())-first,
-                    {std::cos(middle_angle)*middle_radius,12.0f,
-                     std::sin(middle_angle)*middle_radius},
-                    radial_half+arc_half+100.0f
-                });
+                draw.center={std::cos(middle_angle)*middle_radius,12.0f,
+                             std::sin(middle_angle)*middle_radius};
+                draw.radius=radial_half+arc_half+100.0f;
+                terrain_draws.push_back(draw);
             }
         }
         terrain_end_index=static_cast<std::uint32_t>(indices.size());
@@ -2085,8 +2088,15 @@ struct VulkanRenderer::Impl {
             if(!SphereVisibleInClip(grid_transform,chunk.center,chunk.radius)) {
                 continue;
             }
-            vkCmdDrawIndexed(command,chunk.index_count,1,
-                             chunk.first_index,0,0);
+            const float dx=chunk.center[0]-camera_position[0];
+            const float dy=chunk.center[1]-camera_position[1];
+            const float dz=chunk.center[2]-camera_position[2];
+            const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+            const int lod=distance<1400.0f?0:
+                          distance<3200.0f?1:
+                          distance<6800.0f?2:3;
+            vkCmdDrawIndexed(command,chunk.index_count[lod],1,
+                             chunk.first_index[lod],0,0);
             ++visible_terrain_chunks;
         }
         const std::uint32_t remaining_first=terrain_end_index;
