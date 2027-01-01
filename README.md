@@ -12,7 +12,7 @@ Qorvexa is a code-driven, cross-platform game engine written in C++23.
 
 - Vulkan is the first native graphics backend.
 - WebGPU is planned as an additional backend.
-- The current Linux Vulkan demo renders a procedural tropical island, palm trees, a sky dome, a spherical sun, a first-person camera and a rotating rainbow cube using a procedural PBR lighting foundation.
+- The current Linux Vulkan demo renders a procedural tropical island, palm trees, an atmospheric sky, a spherical sun, a first-person camera and a rotating rainbow cube using a procedural PBR lighting foundation.
 
 ## Scripting
 
@@ -213,8 +213,8 @@ time-of-day movement are not implemented yet.
 
 - Replaced vertex-colour-only shading with a Cook-Torrance microfacet BRDF:
   GGX normal distribution, Schlick Fresnel and Smith geometry.
-- Added generated mesh normals and per-vertex roughness, metallic and emissive
-  material parameters.
+- Added generated mesh normals and per-vertex roughness, metallic and
+  emissive material parameters.
 - Added shared material classification for ocean, sand, foliage, bark, sky,
   sun and HUD geometry.
 - Added multi-scale procedural surface variation, directional sunlight,
@@ -226,6 +226,24 @@ albedo/normal/roughness textures, shadow maps, image-based lighting, HDR bloom,
 true atmospheric scattering and animated foliage remain future renderer work.
 The current view vector is approximate and the sun direction is fixed.
 
+
+## Graphics V7 — Atmospheric sky and sunlight
+
+- Replaced the simple vertex-color sky with a fragment-shaded atmospheric
+  scattering model inspired by Rayleigh and Mie scattering.
+- Added wavelength-dependent atmospheric transmittance, blue zenith colour,
+  a warmer horizon, solar aureole and directional radial sun streaks.
+- Added procedural broken high-cloud formations without texture assets or
+  extra draw calls.
+- Added distance-dependent atmospheric perspective and warm sunlight haze
+  over the island and ocean.
+- Preserved the existing Vulkan pipeline, island geometry, palms, camera,
+  touch controls, and PBR material foundation.
+
+The sky scattering and sun streaks are analytic approximations, not a full
+volumetric cloud-shadow ray marcher. True volumetric god rays, cloud shadows,
+HDR post-processing/bloom, dynamic weather, and a moving time-of-day sun remain
+future renderer work.
 
 ## Mobile performance pass — quality-preserving
 
@@ -247,6 +265,6 @@ cmake --build build -j8
 
 This Linux/X11 optimization pass does not make the current Xlib renderer a
 native Android renderer. Native Android Vulkan surface/input support is still
-required for a direct Android application build. Actual GPU use depends on
-the Vulkan driver exposed by the runtime; Termux:X11/proot may expose only a
+required for a direct Android application build. Actual GPU use depends on the
+Vulkan driver exposed by the runtime; Termux:X11/proot may expose only a
 CPU renderer.
