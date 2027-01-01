@@ -2001,6 +2001,55 @@ struct VulkanRenderer::Impl {
                     add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f,1.0f);
                 }
             }
+            // Road-aware landmark placement. Candidates are block-centres,
+            // then checked against every sampled road segment including its
+            // sidewalk clearance. A blocked candidate is skipped, never
+            // allowed to place a tower over a carriageway.
+            const auto road_clearance=[&](float x,float z) {
+                float nearest=std::numeric_limits<float>::max();
+                float road_half=0.0f;
+                for(const RoadPath& road:road_paths) {
+                    road_half=std::max(road_half,road.width*0.5f);
+                    for(std::size_t i=0;i+1<road.points.size();++i) {
+                        const auto& a=road.points[i];
+                        const auto& b=road.points[i+1];
+                        const float dx=b[0]-a[0],dz=b[1]-a[1];
+                        const float denom=std::max(dx*dx+dz*dz,0.0001f);
+                        const float t=std::clamp(((x-a[0])*dx+(z-a[1])*dz)/denom,
+                                                 0.0f,1.0f);
+                        const float px=a[0]+t*dx,pz=a[1]+t*dz;
+                        const float ex=x-px,ez=z-pz;
+                        nearest=std::min(nearest,std::sqrt(ex*ex+ez*ez));
+                    }
+                }
+                return nearest-road_half-2.45f;
+            };
+            const auto is_extra_tower_cell=[&](int gx,int gz) {
+                if(city.group==0 && city.section==0) {
+                    constexpr std::array<std::array<int,2>,7> cells{{
+                        {{-6,-5}},{{-3,-6}},{{1,-6}},{{5,-4}},
+                        {{-6,2}},{{-2,5}},{{4,5}}
+                    }};
+                    return std::any_of(cells.begin(),cells.end(),
+                        [&](const auto& p){return p[0]==gx&&p[1]==gz;});
+                }
+                if(city.group==1 && city.section==0) {
+                    constexpr std::array<std::array<int,2>,6> cells{{
+                        {{-3,-3}},{{0,-4}},{{3,-2}},{{-3,2}},{{0,3}},{{3,3}}
+                    }};
+                    return std::any_of(cells.begin(),cells.end(),
+                        [&](const auto& p){return p[0]==gx&&p[1]==gz;});
+                }
+                if(city.group==3 && city.section==0) {
+                    constexpr std::array<std::array<int,2>,7> cells{{
+                        {{-5,-5}},{{-2,-6}},{{2,-6}},{{5,-4}},
+                        {{-5,2}},{{-1,5}},{{4,5}}
+                    }};
+                    return std::any_of(cells.begin(),cells.end(),
+                        [&](const auto& p){return p[0]==gx&&p[1]==gz;});
+                }
+                return false;
+            };
             constexpr int chunk_lots=4;
             const int home_count=(city.group==1 || city.group==2)?2:
                 ((city.group==0 && city.section==0)?4:
@@ -2260,6 +2309,53 @@ struct VulkanRenderer::Impl {
                                              {bx+width*0.25f,ground+height+15.2f,bz+depth*0.25f},
                                              {bx-width*0.25f,ground+height+15.2f,bz+depth*0.25f},
                                              {0.76f,0.69f,0.48f});
+                                }
+                            }
+
+                            // Twenty additional mid/high-rise buildings:
+                            // 7 Solstice, 6 Port Aurora and 7 Grand Leonida.
+                            // The road-clearance guard is the placement blocker.
+                            if(is_extra_tower_cell(gx,gz)) {
+                                const float bx=city.x+(static_cast<float>(gx)+0.5f)*city.spacing;
+                                const float bz=city.z+(static_cast<float>(gz)+0.5f)*city.spacing;
+                                const float footprint=18.0f;
+                                const float required_clearance=
+                                    0.7072f*footprint+5.0f;
+                                if(road_clearance(bx,bz)>=required_clearance) {
+                                    const float ground=terrain_height(bx,bz)+0.5f;
+                                    const float seed=std::sin(gx*17.17f+gz*41.31f+
+                                        city.group*9.7f);
+                                    const float variation=seed-std::floor(seed);
+                                    const float height=34.0f+variation*31.0f;
+                                    const float width=17.0f+variation*4.0f;
+                                    const float depth=16.0f+(1.0f-variation)*4.0f;
+                                    const std::array<float,3> facade=
+                                        city.group==1?std::array<float,3>{0.55f,0.64f,0.66f}:
+                                        (city.group==3?std::array<float,3>{0.48f,0.57f,0.62f}:
+                                         std::array<float,3>{0.57f,0.63f,0.64f});
+                                    const InstanceData tower=make_instance(
+                                        bx,ground+height*0.5f,bz,width,height,depth,facade,0.0f);
+                                    building_instances.push_back(tower);
+                                    far_instances.push_back(tower);
+                                    const std::array<float,3> glass{0.25f,0.43f,0.49f};
+                                    const int floors=std::max(8,static_cast<int>(height/3.8f));
+                                    for(int floor=1;floor<floors;++floor) {
+                                        const float y=ground+height*floor/floors;
+                                        const float band=0.58f;
+                                        add_quad({bx-width*0.5f+0.65f,y,bz-depth*0.5f-0.04f},
+                                                 {bx+width*0.5f-0.65f,y,bz-depth*0.5f-0.04f},
+                                                 {bx+width*0.5f-0.65f,y+band,bz-depth*0.5f-0.04f},
+                                                 {bx-width*0.5f+0.65f,y+band,bz-depth*0.5f-0.04f},glass);
+                                        add_quad({bx+width*0.5f+0.04f,y,bz-depth*0.5f+0.65f},
+                                                 {bx+width*0.5f+0.04f,y,bz+depth*0.5f-0.65f},
+                                                 {bx+width*0.5f+0.04f,y+band,bz+depth*0.5f-0.65f},
+                                                 {bx+width*0.5f+0.04f,y+band,bz-depth*0.5f+0.65f},glass);
+                                    }
+                                    const std::array<float,3> roof{0.68f,0.70f,0.68f};
+                                    add_quad({bx-width*0.43f,ground+height+0.15f,bz-depth*0.43f},
+                                             {bx+width*0.43f,ground+height+0.15f,bz-depth*0.43f},
+                                             {bx+width*0.43f,ground+height+0.15f,bz+depth*0.43f},
+                                             {bx-width*0.43f,ground+height+0.15f,bz+depth*0.43f},roof);
                                 }
                             }
 
