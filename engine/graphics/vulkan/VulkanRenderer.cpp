@@ -2018,10 +2018,6 @@ struct VulkanRenderer::Impl {
             -std::cos(camera_yaw)*std::cos(camera_pitch)};
         float move_x = window.GetTouchMoveX();
         float move_y = -window.GetTouchMoveY();
-        if (window.IsKeyDown('w')) move_y -= 1.0f;
-        if (window.IsKeyDown('s')) move_y += 1.0f;
-        if (window.IsKeyDown('d')) move_x += 1.0f;
-        if (window.IsKeyDown('a')) move_x -= 1.0f;
         const float move_length = std::sqrt(move_x * move_x + move_y * move_y);
         if (move_length > 1.0f) {
             move_x /= move_length;
@@ -2029,22 +2025,14 @@ struct VulkanRenderer::Impl {
         }
 
         if (flight_mode) {
-            // Flight is the default: continuously move forward along the exact
-            // camera look vector, including pitch, without requiring input.
-            // Touch joystick / WASD add steering relative to that direction.
-            const float cruise_speed = 18.0f;
-            camera_position[0] += look_forward[0] * cruise_speed * dt +
-                                  right[0] * move_x * move_speed;
-            camera_position[1] += look_forward[1] * cruise_speed * dt;
-            camera_position[2] += look_forward[2] * cruise_speed * dt +
-                                  right[2] * move_x * move_speed;
-            camera_position[0] += look_forward[0] * move_y * move_speed;
+            // Flight is camera-directed, but strictly thumbstick-driven:
+            // neutral stick means zero translation. Pushing forward follows
+            // the complete look vector, including camera pitch.
+            camera_position[0] +=
+                (look_forward[0] * move_y + right[0] * move_x) * move_speed;
             camera_position[1] += look_forward[1] * move_y * move_speed;
-            camera_position[2] += look_forward[2] * move_y * move_speed;
-            if (window.IsKeyDown(' ') || window.IsTouchRiseDown())
-                camera_position[1] += 18.0f * dt;
-            if (window.IsKeyDown('x') || window.IsTouchDescendDown())
-                camera_position[1] -= 18.0f * dt;
+            camera_position[2] +=
+                (look_forward[2] * move_y + right[2] * move_x) * move_speed;
             vertical_velocity = 0.0f;
         } else {
             camera_position[0] += right[0] * move_x * move_speed +
