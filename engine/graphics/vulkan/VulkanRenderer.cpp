@@ -1843,25 +1843,63 @@ struct VulkanRenderer::Impl {
                 road_paths.push_back(std::move(path));
             };
             const float span=cityHalf*0.96f;
-            // Every district scales its street grid to its own block count.
+            // Organic city street plans: every district gets its own seeded
+            // street rhythm. Main streets no longer share perfectly parallel
+            // axes; endpoints drift, control points bow independently, and
+            // selected diagonals cut across the neighbourhoods.
+            const float district_seed=static_cast<float>(
+                city.group*37+city.section*19+city.kind*11);
             const int road_half=city.blocks/2;
             for(int line=-road_half;line<=road_half;++line) {
-                const float offset=static_cast<float>(line)*city.spacing;
-                const float bend_a=line==0?0.0f:
-                    std::sin(static_cast<float>(line)*0.83f+city.kind+city.section)*10.0f;
-                const float bend_b=line==0?0.0f:
-                    std::cos(static_cast<float>(line)*0.71f+city.kind+city.section)*9.0f;
+                const float f=static_cast<float>(line);
+                const float offset=f*city.spacing;
+                const float phase=district_seed+f*1.713f;
+                const float spacing_wobble=std::sin(phase*0.71f)*
+                    city.spacing*0.105f;
+                const float end_a=std::sin(phase*0.43f+0.8f)*
+                    city.spacing*0.19f;
+                const float end_b=std::cos(phase*0.57f-0.3f)*
+                    city.spacing*0.22f;
+                const float mid_a=std::sin(phase*0.91f+1.4f)*
+                    city.spacing*0.31f;
+                const float mid_b=std::cos(phase*0.83f-0.6f)*
+                    city.spacing*0.29f;
                 const float width=(line==0)?(city.group==3?16.0f:14.0f):
                     (city.group==2?10.0f:(city.kind==1?10.5f:11.5f));
-                add_curved_road({city.x-span,city.z+offset},
-                                {city.x-span*0.34f,city.z+offset+bend_a},
-                                {city.x+span*0.34f,city.z+offset-bend_b},
-                                {city.x+span,city.z+offset+bend_a*0.25f},width);
-                add_curved_road({city.x+offset,city.z-span},
-                                {city.x+offset+bend_b,city.z-span*0.34f},
-                                {city.x+offset-bend_a,city.z+span*0.34f},
-                                {city.x+offset+bend_b*0.25f,city.z+span},width);
+                const float row=offset+spacing_wobble;
+                add_curved_road(
+                    {city.x-span,city.z+row+end_a},
+                    {city.x-span*0.36f,city.z+row+mid_a},
+                    {city.x+span*0.31f,city.z+row-mid_b},
+                    {city.x+span,city.z+row+end_b},width);
+                const float column=offset-
+                    std::cos(phase*0.63f)*city.spacing*0.085f;
+                add_curved_road(
+                    {city.x+column+end_b,city.z-span},
+                    {city.x+column+mid_b,city.z-span*0.34f},
+                    {city.x+column-mid_a,city.z+span*0.37f},
+                    {city.x+column+end_a,city.z+span},width);
             }
+
+            // Two offset diagonal boulevards prevent the city plan from
+            // collapsing into repeated square blocks. Their bends vary per
+            // district and they are fed through the same road/traffic system.
+            const float diagonal_shift_a=std::sin(district_seed*0.17f)*
+                city.spacing*1.7f;
+            const float diagonal_shift_b=std::cos(district_seed*0.13f)*
+                city.spacing*1.5f;
+            const float diagonal_bend=city.spacing*
+                (1.15f+0.28f*std::sin(district_seed));
+            add_curved_road(
+                {city.x-span,city.z-span*0.42f+diagonal_shift_a},
+                {city.x-span*0.42f,city.z-span*0.78f+diagonal_bend},
+                {city.x+span*0.38f,city.z+span*0.63f-diagonal_bend*0.55f},
+                {city.x+span,city.z+span*0.30f+diagonal_shift_b},12.5f);
+            add_curved_road(
+                {city.x-span*0.72f+diagonal_shift_b,city.z+span},
+                {city.x-span*0.38f-diagonal_bend,city.z+span*0.35f},
+                {city.x+span*0.53f+diagonal_bend*0.62f,city.z-span*0.30f},
+                {city.x+span*0.82f+diagonal_shift_a,city.z-span},12.0f);
             if(city.group==0 && city.section==0) {
                 // Short curved connectors close the seams around the original
                 // downtown core and its adjoining residential sections.
