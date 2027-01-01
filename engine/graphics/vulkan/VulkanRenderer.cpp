@@ -558,7 +558,9 @@ struct VulkanRenderer::Impl {
         // occlusion queries are an optional device feature; this renderer
         // uses the ordinary non-precise query path and enables no optional bit.
         VkPhysicalDeviceFeatures features{};
-        occlusion_queries_supported=true;
+        const char* occlusion_setting=std::getenv("QORVEXA_OCCLUSION");
+        occlusion_queries_supported=
+            occlusion_setting!=nullptr && std::strcmp(occlusion_setting,"1")==0;
         VkDeviceCreateInfo create{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         create.queueCreateInfoCount =
             static_cast<std::uint32_t>(queue_infos.size());
@@ -1040,9 +1042,9 @@ struct VulkanRenderer::Impl {
 
         const VkResult result = vkCreateGraphicsPipelines(
             device, VK_NULL_HANDLE, 1, &create, nullptr, &pipeline);
-        if (result == VK_SUCCESS) {
-            // Invisible bounding proxies use the same vertex transform but
-            // never write colour or depth. Their samples feed chunk occlusion queries.
+        if (result == VK_SUCCESS && occlusion_queries_supported) {
+            // Mobile devices default to frustum/LOD culling. Enable the
+            // additional proxy draws and queries only for explicit A/B tests.
             blend_attachment.colorWriteMask = 0;
             depth.depthWriteEnable = VK_FALSE;
             const VkResult query_result = vkCreateGraphicsPipelines(
@@ -1056,8 +1058,9 @@ struct VulkanRenderer::Impl {
         vkDestroyShaderModule(device, vertex, nullptr);
         vkDestroyShaderModule(device, fragment, nullptr);
 
-        if (result != VK_SUCCESS || occlusion_pipeline == VK_NULL_HANDLE) {
-            Logger::Error("Vulkan graphics/occlusion pipeline creation failed.");
+        if (result != VK_SUCCESS ||
+            (occlusion_queries_supported && occlusion_pipeline == VK_NULL_HANDLE)) {
+            Logger::Error("Vulkan graphics pipeline creation failed.");
             return false;
         }
         return true;
@@ -2055,7 +2058,7 @@ struct VulkanRenderer::Impl {
                 city_query_pending.assign(city_chunks.size(),VK_FALSE);
             }
         } else if(!city_chunks.empty()) {
-            Logger::Warning("This Vulkan device does not support occlusion queries; city rendering will use frustum culling and distance LOD only.");
+            Logger::Info("Mobile fast path: occlusion queries disabled; frustum culling and distance LOD active. Set QORVEXA_OCCLUSION=1 to A/B test queries.");
         }
 
         initialized = true;
