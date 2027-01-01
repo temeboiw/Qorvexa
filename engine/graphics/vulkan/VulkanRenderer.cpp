@@ -2115,11 +2115,14 @@ struct VulkanRenderer::Impl {
                                 const float home_z_sign=home_count==2
                                     ? (home==0?-1.0f:1.0f)
                                     : (home<2?-1.0f:1.0f);
+                                // Houses belong inside the block, not on the
+                                // road-grid line. Keep a full lot setback from
+                                // both street axes before applying small variation.
                                 const float offset_x=home_x_sign*
-                                    city.spacing*0.28f+(variation-0.5f)*2.0f;
+                                    city.spacing*0.40f+(variation-0.5f)*1.2f;
                                 const float offset_z=home_z_sign*
-                                    city.spacing*0.28f+
-                                    (std::sin(base_seed*41.7f)-0.5f)*2.0f;
+                                    city.spacing*0.40f+
+                                    (std::sin(base_seed*41.7f)-0.5f)*1.2f;
                                 const float lot_x=city.x+gx*city.spacing+offset_x;
                                 const float lot_z=city.z+gz*city.spacing+offset_z;
                                 const float nearest_road_x=city.x+
@@ -2151,6 +2154,13 @@ struct VulkanRenderer::Impl {
                                 const bool garage=variation>(city.kind==1?0.34f:
                                     (city.kind==4?0.28f:0.62f));
                                 const bool has_driveway=garage || variation>0.30f;
+                                const float house_radius=0.5f*std::sqrt(
+                                    width*width+depth*depth)+
+                                    (garage?3.5f:0.0f);
+                                // Reject the entire house/garage footprint if any
+                                // sampled road corridor comes within its safety margin.
+                                if(road_clearance(lot_x,lot_z)<house_radius+2.0f)
+                                    continue;
                                 const float ground=terrain_height(lot_x,lot_z)+0.35f;
                                 const std::array<std::array<float,3>,6> walls{{
                                     {{0.82f,0.72f,0.57f}},{{0.78f,0.76f,0.67f}},
