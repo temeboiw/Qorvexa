@@ -67,8 +67,9 @@ void TextureStreamer::Stop() {
 bool TextureStreamer::DecodePpm(const std::string& path, StreamedTexture& output) const {
     std::ifstream file(path, std::ios::binary);
     if (!file) return false;
-    std::vector<std::uint8_t> bytes(
-        std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    std::vector<std::uint8_t> bytes;
+    for(char value;file.get(value);)
+        bytes.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(value)));
     std::size_t cursor = 0;
 
     auto token = [&]() -> std::string {
