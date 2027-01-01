@@ -1388,6 +1388,35 @@ struct VulkanRenderer::Impl {
         add_lake(20500.0f,-13500.0f,2800.0f,3900.0f,4.0f);
         add_lake(40500.0f,17500.0f,1900.0f,1500.0f,4.0f);
 
+        // River crossings connect both banks at three points. The decks
+        // have a shallow arch and low parapets, sized for ordinary roads.
+        for(float bridge_x : {-26000.0f,0.0f,26000.0f}) {
+            const float river_center=river_z(bridge_x);
+            const float deck_y=terrain_height(bridge_x,river_center)+9.0f;
+            constexpr float half_length=145.0f;
+            constexpr float half_width=9.0f;
+            constexpr int bridge_sections=12;
+            for(int section=0;section<bridge_sections;++section) {
+                const float t0=static_cast<float>(section)/bridge_sections;
+                const float t1=static_cast<float>(section+1)/bridge_sections;
+                const float z0=river_center-half_length+2.0f*half_length*t0;
+                const float z1=river_center-half_length+2.0f*half_length*t1;
+                const float y0=deck_y+3.0f*(1.0f-std::pow(2.0f*t0-1.0f,2.0f));
+                const float y1=deck_y+3.0f*(1.0f-std::pow(2.0f*t1-1.0f,2.0f));
+                add_quad({bridge_x-half_width,y0,z0},{bridge_x+half_width,y0,z0},
+                         {bridge_x+half_width,y1,z1},{bridge_x-half_width,y1,z1},
+                         {0.30f,0.31f,0.32f});
+                add_quad({bridge_x-half_width,y0+0.65f,z0},
+                         {bridge_x-half_width+0.45f,y0+0.65f,z0},
+                         {bridge_x-half_width+0.45f,y1+0.65f,z1},
+                         {bridge_x-half_width,y1+0.65f,z1},{0.62f,0.63f,0.61f});
+                add_quad({bridge_x+half_width-0.45f,y0+0.65f,z0},
+                         {bridge_x+half_width,y0+0.65f,z0},
+                         {bridge_x+half_width,y1+0.65f,z1},
+                         {bridge_x+half_width-0.45f,y1+0.65f,z1},{0.62f,0.63f,0.61f});
+            }
+        }
+
         // Leonida-inspired urban regions are split into 4x4-lot spatial chunks.
         // Buildings share one unit-cube mesh and are transformed/tinted per instance.
         std::vector<InstanceData> building_instances;
@@ -1425,27 +1454,57 @@ struct VulkanRenderer::Impl {
             const int half=city.blocks/2;
             const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
             const std::array<float,3> asphalt{0.075f,0.082f,0.088f};
-            // Short road sections make city streets independently frustum-cullable.
-            for(int road=-half;road<half;++road) {
-                const float roadX=city.x+(road+0.5f)*city.spacing;
-                const float roadZ=city.z+(road+0.5f)*city.spacing;
-                constexpr float road_segment=100.0f;
-                for(float along=-cityHalf;along<cityHalf;along+=road_segment) {
-                    const float end=std::min(along+road_segment,cityHalf);
-                    const float yx0=terrain_height(roadX,city.z+along)+0.65f;
-                    const float yx1=terrain_height(roadX,city.z+end)+0.65f;
-                    add_quad({roadX-7.5f,yx0,city.z+along},
-                             {roadX+7.5f,yx0,city.z+along},
-                             {roadX+14.0f,yx1,city.z+end},
-                             {roadX-14.0f,yx1,city.z+end},asphalt);
-                    const float yz0=terrain_height(city.x+along,roadZ)+0.65f;
-                    const float yz1=terrain_height(city.x+end,roadZ)+0.65f;
-                    add_quad({city.x+along,yz0,roadZ-7.5f},
-                             {city.x+end,yz1,roadZ-14.0f},
-                             {city.x+end,yz1,roadZ+7.5f},
-                             {city.x+along,yz0,roadZ+14.0f},asphalt);
+            // Curved avenues are sampled from cubic Bezier splines and split
+            // into short pieces so normal frustum culling still works.
+            const auto add_curved_road = [&](const std::array<float,2>& p0,
+                                             const std::array<float,2>& p1,
+                                             const std::array<float,2>& p2,
+                                             const std::array<float,2>& p3,
+                                             float road_width) {
+                constexpr int samples=96;
+                constexpr float max_piece=55.0f;
+                std::array<float,2> previous=p0, piece_start=p0;
+                float piece_length=0.0f;
+                for(int sample=1;sample<=samples;++sample) {
+                    const float t=static_cast<float>(sample)/samples;
+                    const float u=1.0f-t;
+                    const std::array<float,2> current{
+                        u*u*u*p0[0]+3*u*u*t*p1[0]+3*u*t*t*p2[0]+t*t*t*p3[0],
+                        u*u*u*p0[1]+3*u*u*t*p1[1]+3*u*t*t*p2[1]+t*t*t*p3[1]};
+                    const float dx=current[0]-previous[0], dz=current[1]-previous[1];
+                    piece_length+=std::sqrt(dx*dx+dz*dz);
+                    if(piece_length>=max_piece || sample==samples) {
+                        const float sx=current[0]-piece_start[0];
+                        const float sz=current[1]-piece_start[1];
+                        const float inv=1.0f/std::max(std::sqrt(sx*sx+sz*sz),0.001f);
+                        const float nx=-sz*inv, nz=sx*inv;
+                        const float y0=terrain_height(piece_start[0],piece_start[1])+0.75f;
+                        const float y1=terrain_height(current[0],current[1])+0.75f;
+                        const float half_width=road_width*0.5f;
+                        add_quad({piece_start[0]+nx*half_width,y0,piece_start[1]+nz*half_width},
+                                 {current[0]+nx*half_width,y1,current[1]+nz*half_width},
+                                 {current[0]-nx*half_width,y1,current[1]-nz*half_width},
+                                 {piece_start[0]-nx*half_width,y0,piece_start[1]-nz*half_width},
+                                 asphalt);
+                        piece_start=current;
+                        piece_length=0.0f;
+                    }
+                    previous=current;
                 }
-            }
+            };
+            const float span=cityHalf*0.92f;
+            add_curved_road({city.x-span,city.z-span*0.25f},
+                            {city.x-span*0.28f,city.z-span*0.92f},
+                            {city.x+span*0.18f,city.z+span*0.85f},
+                            {city.x+span,city.z+span*0.18f},15.0f);
+            add_curved_road({city.x-span*0.55f,city.z+span},
+                            {city.x-span*0.05f,city.z+span*0.25f},
+                            {city.x+span*0.10f,city.z-span*0.45f},
+                            {city.x+span*0.72f,city.z-span},13.0f);
+            add_curved_road({city.x-span,city.z+span*0.55f},
+                            {city.x-span*0.88f,city.z+span*0.95f},
+                            {city.x+span*0.78f,city.z+span*0.92f},
+                            {city.x+span,city.z+span*0.42f},11.0f);
 
             constexpr int chunk_lots=4;
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
