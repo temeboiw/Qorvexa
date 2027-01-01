@@ -434,4 +434,26 @@ std::uint32_t Window::GetHeight() const noexcept
     return height_;
 }
 
+void* Window::GetNativeDisplay() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr ? linux_->display : nullptr;
+#else
+    return nullptr;
+#endif
+}
+
+std::uintptr_t Window::GetNativeHandle() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr
+        ? static_cast<std::uintptr_t>(linux_->handle)
+        : 0;
+#elif defined(_WIN32)
+    return reinterpret_cast<std::uintptr_t>(window_handle_);
+#else
+    return 0;
+#endif
+}
+
 }
