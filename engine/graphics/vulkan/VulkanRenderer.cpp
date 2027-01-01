@@ -351,7 +351,7 @@ struct VulkanRenderer::Impl {
     Window* window = nullptr;
     bool initialized = false;
     int teleport_pipe_fd = -1;
-    static constexpr const char* teleport_pipe_path = "/tmp/qorvexa-teleport.fifo";
+    static constexpr const char* teleport_pipe_path = ".qorvexa-teleport.fifo";
 
     QueueFamilies FindQueueFamilies(VkPhysicalDevice candidate)
     {
