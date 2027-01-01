@@ -1804,8 +1804,10 @@ struct VulkanRenderer::Impl {
             // connected blocks instead of three isolated roads.
             for(int line=-6;line<=6;++line) {
                 const float offset=static_cast<float>(line)*city.spacing;
-                const float bend_a=std::sin(static_cast<float>(line)*0.83f+city.kind)*10.0f;
-                const float bend_b=std::cos(static_cast<float>(line)*0.71f+city.kind)*9.0f;
+                const float bend_a=line==0?0.0f:
+                    std::sin(static_cast<float>(line)*0.83f+city.kind)*10.0f;
+                const float bend_b=line==0?0.0f:
+                    std::cos(static_cast<float>(line)*0.71f+city.kind)*9.0f;
                 const float width=(line==0)?14.0f:(city.kind==1?10.5f:11.5f);
                 add_curved_road({city.x-span,city.z+offset},
                                 {city.x-span*0.34f,city.z+offset+bend_a},
@@ -1827,14 +1829,14 @@ struct VulkanRenderer::Impl {
                                 {city.x+span+8.0f,city.z-3.0f},
                                 {city.x+span+18.0f,city.z-3.0f},
                                 {city.x+span+26.0f,city.z},13.0f);
-                add_curved_road({city.x-200.0f,city.z+span},
-                                {city.x-195.0f,city.z+span+8.0f},
-                                {city.x-195.0f,city.z+span+18.0f},
-                                {city.x-200.0f,city.z+span+26.0f},13.0f);
-                add_curved_road({city.x+200.0f,city.z+span},
-                                {city.x+205.0f,city.z+span+8.0f},
-                                {city.x+205.0f,city.z+span+18.0f},
-                                {city.x+200.0f,city.z+span+26.0f},13.0f);
+                add_curved_road({city.x-186.0f,city.z+span},
+                                {city.x-194.0f,city.z+span+8.0f},
+                                {city.x-206.0f,city.z+span+18.0f},
+                                {city.x-214.0f,city.z+span+26.0f},13.0f);
+                add_curved_road({city.x+186.0f,city.z+span},
+                                {city.x+194.0f,city.z+span+8.0f},
+                                {city.x+206.0f,city.z+span+18.0f},
+                                {city.x+214.0f,city.z+span+26.0f},13.0f);
 
                 const float bridge_z=river_z(city.x);
                 add_curved_road({city.x,city.z+span*0.72f},
