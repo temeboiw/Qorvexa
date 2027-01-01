@@ -331,6 +331,8 @@ struct VulkanRenderer::Impl {
     float camera_yaw = 0.0f;
     float camera_pitch = -0.22f;
     float vertical_velocity = 0.0f;
+    bool flight_mode = false;
+    bool flight_toggle_was_down = false;
     float elapsed_time = 0.0f;
     std::uint32_t world_first_index = 0;
     std::uint32_t world_index_count = 0;
@@ -1978,11 +1980,27 @@ struct VulkanRenderer::Impl {
         constexpr float pi = 3.14159265359f;
         const float pitch_limit = std::clamp(camera_config.pitch_limit_degrees, 30.0f, 89.0f) * pi / 180.0f;
         camera_pitch = std::clamp(camera_pitch, -pitch_limit, pitch_limit);
-        const float move_speed = camera_config.movement_speed * dt;
+        const bool flight_key_down = window.IsKeyDown('f');
+        if (flight_key_down && !flight_toggle_was_down) {
+            flight_mode = !flight_mode;
+            vertical_velocity = 0.0f;
+            Logger::Info(flight_mode
+                ? "Flight mode enabled. WASD moves, Space rises, C descends."
+                : "Flight mode disabled. Gravity and ground movement restored.");
+        }
+        flight_toggle_was_down = flight_key_down;
+
+        const float base_speed = camera_config.movement_speed *
+                                 (window.IsKeyDown(' ') && flight_mode ? 5.0f : 1.0f);
+        const float move_speed = base_speed * dt;
         const std::array<float, 3> horizontal_forward{
             std::sin(camera_yaw), 0.0f, -std::cos(camera_yaw)};
         const std::array<float, 3> right{
             std::cos(camera_yaw), 0.0f, std::sin(camera_yaw)};
+        const std::array<float, 3> look_forward{
+            std::sin(camera_yaw)*std::cos(camera_pitch),
+            std::sin(camera_pitch),
+            -std::cos(camera_yaw)*std::cos(camera_pitch)};
         float move_x = window.GetTouchMoveX();
         float move_y = -window.GetTouchMoveY();
         if (window.IsKeyDown('w')) move_y -= 1.0f;
@@ -1994,13 +2012,28 @@ struct VulkanRenderer::Impl {
             move_x /= move_length;
             move_y /= move_length;
         }
-        camera_position[0] += right[0] * move_x * move_speed +
-                              horizontal_forward[0] * move_y * move_speed;
-        camera_position[2] += right[2] * move_x * move_speed +
-                              horizontal_forward[2] * move_y * move_speed;
 
-        // Gravity keeps the camera at eye height while grounded and lets it
-        // fall naturally after walking off the island into the surrounding sea.
+        if (flight_mode) {
+            // In flight mode, forward movement follows the camera pitch,
+            // while vertical keys provide independent lift and descent.
+            camera_position[0] += right[0] * move_x * move_speed +
+                                  look_forward[0] * move_y * move_speed;
+            camera_position[1] += right[1] * move_x * move_speed +
+                                  look_forward[1] * move_y * move_speed;
+            camera_position[2] += right[2] * move_x * move_speed +
+                                  look_forward[2] * move_y * move_speed;
+            if (window.IsKeyDown(' ')) camera_position[1] += 18.0f * dt;
+            if (window.IsKeyDown('c')) camera_position[1] -= 18.0f * dt;
+            vertical_velocity = 0.0f;
+        } else {
+            camera_position[0] += right[0] * move_x * move_speed +
+                                  horizontal_forward[0] * move_y * move_speed;
+            camera_position[2] += right[2] * move_x * move_speed +
+                                  horizontal_forward[2] * move_y * move_speed;
+        }
+
+        // Ground mode applies gravity and terrain collision. Flight mode
+        // bypasses both, allowing free movement above the whole island.
         const float radial_distance = std::sqrt(
             camera_position[0]*camera_position[0] +
             camera_position[2]*camera_position[2]);
@@ -2031,7 +2064,9 @@ struct VulkanRenderer::Impl {
         constexpr float eye_height = 1.72f;
         constexpr float gravity = 18.0f;
         const float ground_eye_height = terrain_height + eye_height;
-        if (camera_position[1] > ground_eye_height + 0.015f) {
+        if (flight_mode) {
+            vertical_velocity = 0.0f;
+        } else if (camera_position[1] > ground_eye_height + 0.015f) {
             vertical_velocity -= gravity*dt;
             camera_position[1] += vertical_velocity*dt;
         } else {
