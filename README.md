@@ -34,12 +34,14 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 - [x] Basic application configuration.
 - [x] Core logging.
 - [x] Frame counter and delta-time measurement.
+- [x] Continuous application loop.
+- [x] Keyboard shutdown using Q.
+- [x] Basic 60 Hz frame pacing.
 
 ### Not implemented yet
 
 - Platform and window management.
-- Continuous application loop.
-- Input.
+- Input system.
 - Graphics backends.
 - Rendering.
 - Physics and audio.
@@ -64,3 +66,5 @@ Run on Linux:
 ```bash
 ./build/Qorvexa
 ```
+
+Press `Q` to shut down the application.
