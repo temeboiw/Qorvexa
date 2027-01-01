@@ -143,9 +143,40 @@ vec3 atmosphericSky(vec3 direction) {
     vec3 cloudColor = mix(cloudShadow, cloudLit, pow(cloudFacing,0.7));
     sky = mix(sky, cloudColor, cloudCoverage*0.46);
 
-    // Analytic sun shafts and a soft aureole. These create directional
-    // atmospheric streaks; true cloud-shadowed volumetric ray marching is
-    // a separate, more expensive renderer feature.
+    // The Sun is part of the sky itself, not a nearby sphere inside the
+    // atmosphere dome. Its angular size matches the real solar disc (~0.53 deg).
+    const float solarAngularRadius = 0.00465;
+    const float solarEdgeSoftness = 0.00055;
+    float solarDisc = smoothstep(
+        cos(solarAngularRadius + solarEdgeSoftness),
+        cos(max(solarAngularRadius - solarEdgeSoftness, 0.0)),
+        cosineSun
+    );
+
+    // Procedural photosphere: fine granulation, broader convection patterns,
+    // subtle mottling and limb darkening create an image-like solar surface.
+    float granulation = noise3(direction * 10500.0) * 0.68
+                      + noise3(direction * 21500.0) * 0.32;
+    float convection = noise3(direction * 1850.0);
+    float mottling = noise3(direction * 620.0);
+    float solarRadius = clamp(angularSun / solarAngularRadius, 0.0, 1.0);
+    float limbDarkening = 0.76 + 0.24 *
+        pow(max(1.0 - solarRadius * solarRadius, 0.0), 0.42);
+    float granuleBrightness = 0.82 + granulation * 0.34;
+    float convectionTint = smoothstep(0.28, 0.72, convection);
+    vec3 solarColor = mix(
+        vec3(1.0, 0.31, 0.055),
+        vec3(1.0, 0.94, 0.70),
+        smoothstep(0.30, 0.72, granulation)
+    );
+    solarColor *= granuleBrightness * (0.94 + mottling * 0.10);
+    solarColor = mix(solarColor, solarColor * vec3(1.0, 0.78, 0.56),
+                     convectionTint * 0.16);
+    solarColor *= limbDarkening;
+    sky = mix(sky, solarColor * 3.2, solarDisc);
+
+    // Directional atmospheric rays and a restrained aureole remain outside
+    // the photosphere, so the disc reads as a distant celestial object.
     vec3 referenceUp = abs(SUN_DIRECTION.y) < 0.94
         ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0);
     vec3 tangent = normalize(cross(SUN_DIRECTION, referenceUp));
@@ -158,14 +189,9 @@ vec3 atmosphericSky(vec3 direction) {
     float sunRays = rayPattern * rayEnvelope * (0.035 + 0.10*cloudBand);
     sky += vec3(1.0,0.78,0.49) * sunRays;
 
-    float innerGlow = exp(-angularSun*18.0);
-    float outerGlow = exp(-angularSun*4.2);
-    sky += vec3(1.0,0.78,0.48) * (innerGlow*0.20 + outerGlow*0.075);
-
-    // A compact solar disc is drawn by the existing spherical sun mesh.
-    // This final glow keeps its edge integrated with the atmosphere.
-    float discHalo = smoothstep(0.9994,0.99992,cosineSun);
-    sky += vec3(1.0,0.83,0.61) * discHalo * 0.10;
+    float innerGlow = exp(-angularSun*28.0);
+    float outerGlow = exp(-angularSun*5.0);
+    sky += vec3(1.0,0.72,0.40) * (innerGlow*0.12 + outerGlow*0.045);
 
     return sky;
 }
