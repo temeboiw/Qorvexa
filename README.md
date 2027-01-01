@@ -533,3 +533,15 @@ GPU texture residency or visible textured materials.
   the normal Vulkan view frustum and depth pipeline.
 - The camera's field-of-view angle remains 75 degrees. The 20 km setting is
   the maximum view distance, not a 20 km-wide FOV angle.
+
+
+## Human-scale city pass
+
+- City street spacing is now approximately 105-115 m, with roads about 15 m wide.
+- Building footprints occupy roughly 52-62% of a block, leaving visible street and lot
+  space instead of wall-to-wall megastructures.
+- Most neighbourhood buildings are approximately 7-22 m tall. A limited central
+  downtown core reaches roughly 28-90 m; the two secondary centres are lower.
+- City chunk bounds and occlusion proxies were reduced to match the new building scale.
+- The downtown spawn plaza remains clear. The city is intended to read as a normal
+  coastal city with a modest skyline, not a giant sci-fi megacity.
