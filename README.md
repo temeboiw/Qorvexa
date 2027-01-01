@@ -6,7 +6,7 @@ Qorvexa is a code-driven, cross-platform game engine written in C++23.
 
 - Windows
 - Linux
-- Android
+- Android (native window backend planned)
 
 ## Planned graphics backends
 
@@ -27,23 +27,21 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 
 ## Current development status
 
-### Core V1
+### Core V1 — Engine lifecycle
 
-- [x] Engine lifecycle: initialize, tick and shutdown.
+- [x] Engine initialization, ticking and shutdown.
 - [x] Engine state tracking.
-- [x] Basic application configuration.
+- [x] Application configuration.
 - [x] Core logging.
 - [x] Continuous application loop.
-- [x] Keyboard shutdown using Q.
 
 ### Core V2 — Time System
 
-- [x] Dedicated time module using a monotonic clock.
+- [x] Dedicated monotonic time module.
 - [x] Delta time measurement.
 - [x] Total application runtime.
 - [x] Frame counter.
-- [x] Frames-per-second sampling.
-- [x] Engine accessors for timing information.
+- [x] FPS sampling.
 - [x] Average FPS reported at shutdown.
 
 ### Performance test
@@ -51,21 +49,37 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 - [x] Unlimited-FPS loop with frame pacing disabled.
 - [x] Frame count and average FPS reported at shutdown.
 
-### Not implemented yet
+### Core V3 — Native Window System
 
-- Platform and window management.
-- Input system.
-- Graphics backends.
-- Rendering.
-- Physics and audio.
-- Qubic compiler.
+- [x] Native Linux window using X11.
+- [x] Native Windows window using Win32.
+- [x] Configurable title and initial dimensions.
+- [x] Window close event handling.
+- [x] Q and Escape keyboard shutdown.
+- [x] Window resize tracking.
+- [x] Window presentation integrated with the engine loop.
+- [x] Basic visible window content for platform verification.
+- [ ] Android native window backend.
+- [ ] Dedicated input system.
+- [ ] Vulkan and WebGPU rendering backends.
 
-## Build
+## Build requirements
 
-Requirements:
+All platforms:
 
 - CMake 3.20 or newer.
 - A C++23-compatible compiler.
+
+Linux additionally:
+
+- X11 development headers and libraries.
+
+Ubuntu/Debian dependency installation:
+
+```bash
+sudo apt update
+sudo apt install -y build-essential cmake libx11-dev
+```
 
 Configure and build:
 
@@ -80,4 +94,4 @@ Run on Linux:
 ./build/Qorvexa
 ```
 
-Press `Q` to shut down the application. The current performance test runs without a frame-rate cap.
+The native window can be closed using its window-manager close button, Q, or Escape.
