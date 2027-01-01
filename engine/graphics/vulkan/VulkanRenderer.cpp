@@ -1299,6 +1299,7 @@ struct VulkanRenderer::Impl {
         // segmented bark, a crown, curved rachises and dozens of tapered leaflets.
         auto add_palm = [&](float root_x,float root_z,float scale,float phase) {
             const std::size_t palm_vertex_start = vertices.size();
+            const float root_y = terrain_height(root_x,root_z);
             constexpr int trunk_sides=14;
             constexpr int trunk_steps=12;
             const float trunk_height=5.1f*scale;
@@ -1315,7 +1316,7 @@ struct VulkanRenderer::Impl {
                     const float rib=0.985f+0.015f*std::sin(angle*5.0f+step*0.65f);
                     const float shade=0.78f+0.12f*std::sin(angle*3.0f+step*0.9f);
                     vertices.push_back({{cx+std::cos(angle)*radius*rib,
-                                         0.50f+t*trunk_height,
+                                         root_y+t*trunk_height,
                                          cz+std::sin(angle)*radius*rib},
                                         {0.30f*shade,0.17f*shade,0.075f*shade}});
                 }
@@ -1331,7 +1332,7 @@ struct VulkanRenderer::Impl {
             }
 
             const float crown_x=root_x+lean_x;
-            const float crown_y=0.50f+trunk_height;
+            const float crown_y=root_y+trunk_height;
             const float crown_z=root_z+lean_z;
             // All vertices of each foliage triangle share a flutter phase,
             // keeping individual leaflets coherent instead of shearing them apart.
@@ -1423,7 +1424,7 @@ struct VulkanRenderer::Impl {
                  vertex_index < vertices.size(); ++vertex_index) {
                 Vertex& vertex = vertices[vertex_index];
                 const float normalized_height = std::clamp(
-                    (vertex.position[1] - 0.50f) / trunk_height,
+                    (vertex.position[1] - root_y) / trunk_height,
                     0.0f, 1.25f
                 );
                 const bool is_leaf =
@@ -1535,12 +1536,14 @@ struct VulkanRenderer::Impl {
             const auto n = Normalize3(normal_accum[i]);
             const float x=vertices[i].position[0], y=vertices[i].position[1], z=vertices[i].position[2];
             const float r=vertices[i].color[0], g=vertices[i].color[1], b=vertices[i].color[2];
-            const bool is_ocean = std::abs(y + 0.28f) < 0.002f && b > g;
+            const bool is_ocean = std::abs(y + 3.0f) < 0.002f && b > g;
             vertices[i].normal[0] = is_ocean ? 0.0f : n[0];
             vertices[i].normal[1] = is_ocean ? 1.0f : n[1];
             vertices[i].normal[2] = is_ocean ? 0.0f : n[2];
             float roughness=0.84f, metallic=0.0f, emissive=0.0f;
-            if ((x*x+y*y+z*z > 6400.0f && y > -0.1f) || i >= hud_vertex_start) {
+            const bool is_sky_vertex = b > 0.82f && r < 0.80f &&
+                                       i < hud_vertex_start;
+            if (is_sky_vertex || i >= hud_vertex_start) {
                 emissive=1.0f; roughness=1.0f;
             } else if (is_ocean) {
                 roughness=0.16f; metallic=0.025f;
@@ -2003,13 +2006,27 @@ struct VulkanRenderer::Impl {
             camera_position[2]*camera_position[2]);
         constexpr float island_edge = 62000.0f;
         const bool over_island = radial_distance < island_edge;
+        const float river_center_z =
+            11800.0f*std::sin(camera_position[0]/14500.0f) +
+            3100.0f*std::sin(camera_position[0]/3900.0f+0.7f);
+        const float river_basin=17.0f*(1.0f-std::clamp(
+            std::abs(camera_position[2]-river_center_z)/520.0f,0.0f,1.0f));
+        const auto lake_basin=[&](float cx,float cz,float rx,float rz) {
+            const float dx=(camera_position[0]-cx)/rx;
+            const float dz=(camera_position[2]-cz)/rz;
+            return 22.0f*(1.0f-std::clamp(std::sqrt(dx*dx+dz*dz),0.0f,1.0f));
+        };
+        const float basin=std::max({river_basin,
+            lake_basin(-14500.0f,9000.0f,3600.0f,2600.0f),
+            lake_basin(20500.0f,-13500.0f,2800.0f,3900.0f),
+            lake_basin(40500.0f,17500.0f,1900.0f,1500.0f)});
         const float terrain_height = over_island
             ? 12.0f + 24.0f * std::sin(camera_position[0] * 0.000115f + 0.4f) *
                          std::cos(camera_position[2] * 0.000092f - 0.8f) +
                     11.0f * std::sin(camera_position[0] * 0.00039f +
                                      camera_position[2] * 0.00021f) *
                          std::sin(camera_position[2] * 0.00031f -
-                                  camera_position[0] * 0.00017f)
+                                  camera_position[0] * 0.00017f) - basin
             : -3.0f;
         constexpr float eye_height = 1.72f;
         constexpr float gravity = 18.0f;
