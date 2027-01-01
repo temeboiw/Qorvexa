@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
@@ -24,6 +25,8 @@ struct Window::LinuxData {
     ::Window handle = 0;
     Atom close_message = 0;
     GC graphics_context = nullptr;
+    unsigned long background_pixel = 0;
+    unsigned long accent_pixel = 0;
 };
 #endif
 
@@ -56,18 +59,55 @@ LRESULT CALLBACK QorvexaWindowProcedure(
             if (window != nullptr) {
                 window->Destroy();
             }
-            DestroyWindow(handle);
             return 0;
 
         case WM_DESTROY:
             PostQuitMessage(0);
             return 0;
 
-        case WM_SIZE:
-            if (window != nullptr) {
-                // The dimensions are refreshed by the owning Window instance.
-            }
+        case WM_PAINT: {
+            PAINTSTRUCT paint{};
+            HDC device_context = BeginPaint(handle, &paint);
+
+            RECT client{};
+            GetClientRect(handle, &client);
+
+            HBRUSH background = CreateSolidBrush(RGB(18, 24, 38));
+            FillRect(device_context, &client, background);
+            DeleteObject(background);
+
+            SetBkMode(device_context, TRANSPARENT);
+            SetTextColor(device_context, RGB(225, 235, 255));
+
+            const wchar_t* heading = L"QORVEXA ENGINE";
+            HFONT font = CreateFontW(
+                30, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+            HGDIOBJ previous_font = SelectObject(device_context, font);
+
+            TextOutW(device_context, 40, 48, heading, 13);
+
+            RECT subtitle{40, 100, client.right - 40, 150};
+            SetTextColor(device_context, RGB(135, 165, 215));
+            DrawTextW(
+                device_context,
+                L"Core V3 - Native Window System",
+                -1,
+                &subtitle,
+                DT_LEFT | DT_TOP | DT_SINGLELINE);
+
+            SelectObject(device_context, previous_font);
+            DeleteObject(font);
+
+            HBRUSH accent = CreateSolidBrush(RGB(65, 145, 255));
+            RECT accent_rect{40, 158, 280, 163};
+            FillRect(device_context, &accent_rect, accent);
+            DeleteObject(accent);
+
+            EndPaint(handle, &paint);
             return 0;
+        }
 
         default:
             return DefWindowProcW(handle, message, wparam, lparam);
@@ -110,7 +150,25 @@ bool Window::Create(const WindowConfig& config)
     }
 
     const int screen = DefaultScreen(linux_->display);
-    const unsigned long background = BlackPixel(linux_->display, screen);
+    const Colormap colormap = DefaultColormap(linux_->display, screen);
+    XColor exact_color{};
+    XColor screen_color{};
+
+    if (XAllocNamedColor(
+            linux_->display, colormap, "#121826",
+            &screen_color, &exact_color) != 0) {
+        linux_->background_pixel = screen_color.pixel;
+    } else {
+        linux_->background_pixel = BlackPixel(linux_->display, screen);
+    }
+
+    if (XAllocNamedColor(
+            linux_->display, colormap, "#4191ff",
+            &screen_color, &exact_color) != 0) {
+        linux_->accent_pixel = screen_color.pixel;
+    } else {
+        linux_->accent_pixel = WhitePixel(linux_->display, screen);
+    }
 
     linux_->handle = XCreateSimpleWindow(
         linux_->display,
@@ -121,7 +179,7 @@ bool Window::Create(const WindowConfig& config)
         config.height,
         1,
         WhitePixel(linux_->display, screen),
-        background);
+        linux_->background_pixel);
 
     if (linux_->handle == 0) {
         Logger::Error("X11 failed to create the application window.");
@@ -150,7 +208,7 @@ bool Window::Create(const WindowConfig& config)
     XSetWindowBackground(
         linux_->display,
         linux_->handle,
-        BlackPixel(linux_->display, screen));
+        linux_->background_pixel);
 
     linux_->graphics_context = XCreateGC(
         linux_->display,
@@ -281,7 +339,50 @@ void Window::Present()
     }
 
 #ifdef __linux__
-    XClearWindow(linux_->display, linux_->handle);
+    XSetForeground(linux_->display, linux_->graphics_context,
+                   linux_->background_pixel);
+    XFillRectangle(
+        linux_->display,
+        linux_->handle,
+        linux_->graphics_context,
+        0,
+        0,
+        width_,
+        height_);
+
+    XSetForeground(linux_->display, linux_->graphics_context,
+                   linux_->accent_pixel);
+    XFillRectangle(
+        linux_->display,
+        linux_->handle,
+        linux_->graphics_context,
+        40,
+        158,
+        240,
+        5);
+
+    XSetForeground(linux_->display, linux_->graphics_context,
+                   WhitePixel(linux_->display, DefaultScreen(linux_->display)));
+    const char* heading = "QORVEXA ENGINE";
+    XDrawString(
+        linux_->display,
+        linux_->handle,
+        linux_->graphics_context,
+        40,
+        90,
+        heading,
+        13);
+
+    const char* subtitle = "Core V3 - Native Window System";
+    XDrawString(
+        linux_->display,
+        linux_->handle,
+        linux_->graphics_context,
+        40,
+        125,
+        subtitle,
+        31);
+
     XFlush(linux_->display);
 #elif defined(_WIN32)
     InvalidateRect(static_cast<HWND>(window_handle_), nullptr, TRUE);
