@@ -200,7 +200,7 @@ bool Window::Create(const WindowConfig& config)
     XSelectInput(
         linux_->display,
         linux_->handle,
-        ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | PointerMotionMask);
+        ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | PointerMotionMask | FocusChangeMask);
 
     linux_->close_message = XInternAtom(
         linux_->display,
@@ -328,6 +328,21 @@ void Window::PollEvents()
         }
     }
 
+    // Poll the server's physical key state as a fallback to KeyPress/KeyRelease.
+    // This is more reliable for keys held on virtual keyboards and avoids stale state.
+    char keymap[32]{};
+    XQueryKeymap(linux_->display, keymap);
+    const std::array<std::pair<char, KeySym>, 6> bindings{{
+        {'w', XK_w}, {'a', XK_a}, {'s', XK_s}, {'d', XK_d},
+        {' ', XK_space}, {'x', XK_x}
+    }};
+    for (const auto& [character, symbol] : bindings) {
+        const KeyCode code = XKeysymToKeycode(linux_->display, symbol);
+        const bool down = code != 0 &&
+            (keymap[code / 8] & (1 << (code % 8))) != 0;
+        linux_->keys[static_cast<std::size_t>(symbol)] = down;
+    }
+
 #elif defined(_WIN32)
     MSG message{};
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
@@ -425,6 +440,8 @@ void Window::SetMouseCapture(bool captured)
         return;
     }
     if (captured) {
+        XSetInputFocus(linux_->display, linux_->handle, RevertToParent, CurrentTime);
+        XRaiseWindow(linux_->display, linux_->handle);
         if (linux_->invisible_cursor == 0) {
             const char empty_data[] = {0};
             const char empty_mask[] = {0};
