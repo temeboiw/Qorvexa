@@ -15,6 +15,11 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <cstdlib>
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -345,6 +350,8 @@ struct VulkanRenderer::Impl {
     CameraConfig camera_config{};
     Window* window = nullptr;
     bool initialized = false;
+    int teleport_pipe_fd = -1;
+    static constexpr const char* teleport_pipe_path = "/tmp/qorvexa-teleport.fifo";
 
     QueueFamilies FindQueueFamilies(VkPhysicalDevice candidate)
     {
@@ -1104,6 +1111,21 @@ struct VulkanRenderer::Impl {
     bool Initialize(Window& target_window)
     {
         window = &target_window;
+#ifdef __linux__
+        if (mkfifo(teleport_pipe_path, 0600) != 0 && errno != EEXIST) {
+            Logger::Warning("Could not create teleport FIFO; shell teleport commands are unavailable.");
+        } else {
+            struct stat pipe_status{};
+            if (stat(teleport_pipe_path, &pipe_status) == 0 && S_ISFIFO(pipe_status.st_mode)) {
+                teleport_pipe_fd = open(teleport_pipe_path, O_RDWR | O_NONBLOCK);
+                if (teleport_pipe_fd >= 0) {
+                    Logger::Info("Shell teleport ready: ./tools/teleport.sh 4.4km");
+                }
+            } else {
+                Logger::Warning("Teleport path exists but is not a FIFO; shell teleport disabled.");
+            }
+        }
+#endif
         if (!CreateInstance() ||
             !CreateSurface(target_window) ||
             !SelectPhysicalDevice() ||
@@ -1982,6 +2004,41 @@ struct VulkanRenderer::Impl {
 
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
         elapsed_time += dt;
+#ifdef __linux__
+        if (teleport_pipe_fd >= 0) {
+            char command[128]{};
+            const ssize_t count = read(teleport_pipe_fd, command, sizeof(command) - 1);
+            if (count > 0) {
+                command[count] = '\\0';
+                char* value_start = command;
+                while (*value_start == ' ' || *value_start == '\\t') ++value_start;
+                if (std::strncmp(value_start, "teleport", 8) == 0) {
+                    value_start += 8;
+                    while (*value_start == ' ' || *value_start == '\\t') ++value_start;
+                }
+                char* value_end = nullptr;
+                const float value = std::strtof(value_start, &value_end);
+                if (value_end != value_start && std::isfinite(value)) {
+                    while (*value_end == ' ' || *value_end == '\\t') ++value_end;
+                    float altitude_metres = value;
+                    if (std::strncmp(value_end, "km", 2) == 0) altitude_metres *= 1000.0f;
+                    else if (*value_end == 'm' || *value_end == '\\0' || *value_end == '\\n' || *value_end == '\\r') {}
+                    else altitude_metres = std::numeric_limits<float>::quiet_NaN();
+                    if (std::isfinite(altitude_metres)) {
+                        altitude_metres = std::clamp(altitude_metres, -1000.0f, 100000.0f);
+                        camera_position[1] = altitude_metres + 1.72f;
+                        vertical_velocity = 0.0f;
+                        flight_mode = true;
+                        Logger::Info("Teleported to " + std::to_string(altitude_metres / 1000.0f) + " km altitude. Flight mode enabled.");
+                    } else {
+                        Logger::Warning("Invalid teleport unit. Use metres or km, e.g. 4.4km.");
+                    }
+                } else {
+                    Logger::Warning("Invalid teleport value. Example: ./tools/teleport.sh 4.4km");
+                }
+            }
+        }
+#endif
         // Palm deformation is evaluated coherently in the vertex shader.
         // Avoid the old per-triangle spring network, which could pull duplicated
         // leaflet vertices apart and create visible tearing.
@@ -2253,6 +2310,12 @@ struct VulkanRenderer::Impl {
 
     void Shutdown()
     {
+#ifdef __linux__
+        if (teleport_pipe_fd >= 0) {
+            close(teleport_pipe_fd);
+            teleport_pipe_fd = -1;
+        }
+#endif
         if (device != VK_NULL_HANDLE) {
             vkDeviceWaitIdle(device);
 
