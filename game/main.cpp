@@ -45,9 +45,9 @@ int main()
     }
 
     renderer.SetFieldOfView(75.0f);
-    window.SetMouseCapture(true);
     Qorvexa::Logger::Info("3D camera and grid platform demo started.");
-    Qorvexa::Logger::Info("Controls: WASD move, mouse look, Space up, X down.");
+    Qorvexa::Logger::Info("Touch: drag left half to move, drag right half to look.");
+    Qorvexa::Logger::Info("Keyboard: WASD move, mouse look, Space up, X down.");
     Qorvexa::Logger::Info("Camera FOV: 75 degrees (configurable in game/main.cpp).");
     Qorvexa::Logger::Info("Frame rate limit: 60 FPS. Press Q / Escape to quit.");
 
