@@ -408,3 +408,12 @@ This is a procedural planetary-scale game world, not a full astronomical simulat
 - Reduced global cloud opacity and strengthened ocean/land colour separation so the seven continental landmasses remain visible beneath broken cloud cover.
 - The orbital planet remains a far-distance background LOD; local terrain continues to provide close-up detail.
 
+
+
+## Graphics V15 — Natural cloud formations
+
+- Replaced single-octave thresholded cloud noise with domain-warped multi-scale 3D noise for rounded, evolving cumulus billows and softer eroded edges.
+- Increased volumetric raymarch sampling with a bounded 20–40 sample budget, balancing cloud depth quality against mobile GPU cost.
+- Reworked the orbital cloud deck with continuous spherical multi-frequency noise, avoiding the obvious square/checker pattern.
+- Added more natural cloud shadow and sunlight colour variation while keeping the planet's coastlines and ocean visible through cloud gaps.
+
