@@ -1945,10 +1945,18 @@ struct VulkanRenderer::Impl {
                                 {city.x,bridge_z-145.0f},13.0f);
             }
 
-            // Detect geometric crossings between separate road splines and
-            // fill each junction with a rounded asphalt apron. This avoids
-            // pinholes where independently generated ribbons overlap.
-            std::vector<std::array<float,2>> junctions;
+            // Build a coordinated junction from the two actual road splines.
+            // Keep each junction's own road widths and approach directions;
+            // never size every junction from the widest road in the district.
+            struct Junction {
+                std::array<float,2> position{};
+                float radius = 0.0f;
+                std::array<float,2> tangent_a{1.0f,0.0f};
+                std::array<float,2> tangent_b{0.0f,1.0f};
+                float width_a = 12.0f;
+                float width_b = 12.0f;
+            };
+            std::vector<Junction> junctions;
             for(std::size_t ra=0;ra<road_paths.size();++ra) {
                 for(std::size_t rb=ra+1;rb<road_paths.size();++rb) {
                     const auto& pa=road_paths[ra];
@@ -1957,75 +1965,94 @@ struct VulkanRenderer::Impl {
                         const auto& a=pa.points[ia];
                         const auto& b=pa.points[ia+1];
                         const float rx=b[0]-a[0], rz=b[1]-a[1];
+                        const float rlen=std::sqrt(rx*rx+rz*rz);
+                        if(rlen<0.001f) continue;
                         for(std::size_t ib=0;ib+1<pb.points.size();++ib) {
-                            const auto& c=pb.points[ib];
-                            const auto& d=pb.points[ib+1];
-                            const float sx=d[0]-c[0], sz=d[1]-c[1];
+                            const auto& d0=pb.points[ib];
+                            const auto& d1=pb.points[ib+1];
+                            const float sx=d1[0]-d0[0], sz=d1[1]-d0[1];
+                            const float slen=std::sqrt(sx*sx+sz*sz);
+                            if(slen<0.001f) continue;
                             const float denominator=rx*sz-rz*sx;
                             if(std::abs(denominator)<0.0001f) continue;
-                            const float qx=c[0]-a[0], qz=c[1]-a[1];
+                            const float qx=d0[0]-a[0], qz=d0[1]-a[1];
                             const float t=(qx*sz-qz*sx)/denominator;
                             const float u=(qx*rz-qz*rx)/denominator;
-                            if(t<0.0f||t>1.0f||u<0.0f||u>1.0f) continue;
+                            if(t<0.015f||t>0.985f||u<0.015f||u>0.985f) continue;
                             const std::array<float,2> hit{a[0]+t*rx,a[1]+t*rz};
-                            const bool duplicate=std::any_of(junctions.begin(),junctions.end(),
-                                [&](const auto& p) {
-                                    const float dx=p[0]-hit[0],dz=p[1]-hit[1];
-                                    return dx*dx+dz*dz<16.0f;
+                            auto found=std::find_if(junctions.begin(),junctions.end(),
+                                [&](const Junction& j) {
+                                    const float dx=j.position[0]-hit[0];
+                                    const float dz=j.position[1]-hit[1];
+                                    return dx*dx+dz*dz<36.0f;
                                 });
-                            if(!duplicate) junctions.push_back(hit);
+                            const float local_radius=0.5f*std::max(pa.width,pb.width)+4.0f;
+                            if(found==junctions.end()) {
+                                Junction j{};
+                                j.position=hit;
+                                j.radius=local_radius;
+                                j.tangent_a={rx/rlen,rz/rlen};
+                                j.tangent_b={sx/slen,sz/slen};
+                                j.width_a=pa.width;
+                                j.width_b=pb.width;
+                                junctions.push_back(j);
+                            } else {
+                                found->radius=std::max(found->radius,local_radius);
+                            }
                         }
                     }
                 }
             }
+
             for(std::size_t junction_index=0;junction_index<junctions.size();++junction_index) {
-                const auto& junction=junctions[junction_index];
-                const float radius=0.72f*std::max_element(
-                    road_paths.begin(),road_paths.end(),
-                    [](const RoadPath& a,const RoadPath& b){return a.width<b.width;})->width;
-                const float y=terrain_height(junction[0],junction[1])+0.98f;
+                const Junction& junction=junctions[junction_index];
+                const float jx=junction.position[0], jz=junction.position[1];
+                const float radius=junction.radius;
+                const float y=terrain_height(jx,jz)+0.98f;
                 const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
-                vertices.push_back({{junction[0],y,junction[1]},
-                                    {asphalt[0],asphalt[1],asphalt[2]}});
-                constexpr int steps=32;
+                vertices.push_back({{jx,y,jz},{asphalt[0],asphalt[1],asphalt[2]}});
+                constexpr int steps=40;
                 for(int k=0;k<=steps;++k) {
                     const float angle=2.0f*pi*k/steps;
-                    vertices.push_back({{junction[0]+std::cos(angle)*radius,y,
-                                         junction[1]+std::sin(angle)*radius},
+                    vertices.push_back({{jx+std::cos(angle)*radius,y,
+                                         jz+std::sin(angle)*radius},
                                         {asphalt[0],asphalt[1],asphalt[2]}});
                 }
                 for(int k=0;k<steps;++k)
                     indices.insert(indices.end(),{base,base+2u+static_cast<std::uint32_t>(k),
                                                    base+1u+static_cast<std::uint32_t>(k)});
 
-                // Zebra crossings on the four approaches.
-                const float cross_y=y+0.025f;
-                for(int stripe=0;stripe<6;++stripe) {
-                    const float along=-5.0f+static_cast<float>(stripe)*2.0f;
-                    const float across=radius+1.0f;
-                    add_quad({junction[0]+along,cross_y,junction[1]-across},
-                             {junction[0]+along+0.72f,cross_y,junction[1]-across},
-                             {junction[0]+along+0.72f,cross_y,junction[1]-across+4.0f},
-                             {junction[0]+along,cross_y,junction[1]-across+4.0f},
-                             {0.86f,0.86f,0.80f});
-                    add_quad({junction[0]+along,cross_y,junction[1]+across},
-                             {junction[0]+along+0.72f,cross_y,junction[1]+across},
-                             {junction[0]+along+0.72f,cross_y,junction[1]+across-4.0f},
-                             {junction[0]+along,cross_y,junction[1]+across-4.0f},
-                             {0.86f,0.86f,0.80f});
-                    add_quad({junction[0]-across,cross_y,junction[1]+along},
-                             {junction[0]-across+4.0f,cross_y,junction[1]+along},
-                             {junction[0]-across+4.0f,cross_y,junction[1]+along+0.72f},
-                             {junction[0]-across,cross_y,junction[1]+along+0.72f},
-                             {0.86f,0.86f,0.80f});
-                    add_quad({junction[0]+across,cross_y,junction[1]+along},
-                             {junction[0]+across-4.0f,cross_y,junction[1]+along},
-                             {junction[0]+across-4.0f,cross_y,junction[1]+along+0.72f},
-                             {junction[0]+across,cross_y,junction[1]+along+0.72f},
-                             {0.86f,0.86f,0.80f});
-                }
-                // Two compact traffic-signal assemblies mark selected
-                // junctions; all three coloured aspects are modelled.
+                // Crosswalks follow each road's own heading, so curved and
+                // diagonal streets no longer receive axis-aligned markings.
+                const auto add_oriented_crosswalk=[&](const std::array<float,2>& tangent,
+                                                       float road_width) {
+                    const float tx=tangent[0], tz=tangent[1];
+                    const float nx=-tz, nz=tx;
+                    const float usable=std::max(road_width-2.4f,5.0f);
+                    for(float side:{-1.0f,1.0f}) {
+                        const float cx=jx+tx*side*(radius+2.4f);
+                        const float cz=jz+tz*side*(radius+2.4f);
+                        for(int stripe=0;stripe<6;++stripe) {
+                            const float across=-usable*0.5f+
+                                (static_cast<float>(stripe)+0.5f)*usable/6.0f;
+                            const float along=0.36f;
+                            const float ax=cx+nx*(across-0.34f);
+                            const float az=cz+nz*(across-0.34f);
+                            const float bx=cx+nx*(across+0.34f);
+                            const float bz=cz+nz*(across+0.34f);
+                            add_quad({ax-tx*along,y+0.035f,az-tz*along},
+                                     {bx-tx*along,y+0.035f,bz-tz*along},
+                                     {bx+tx*along,y+0.035f,bz+tz*along},
+                                     {ax+tx*along,y+0.035f,az+tz*along},
+                                     {0.86f,0.86f,0.80f});
+                        }
+                    }
+                };
+                add_oriented_crosswalk(junction.tangent_a,junction.width_a);
+                add_oriented_crosswalk(junction.tangent_b,junction.width_b);
+
+                // Signals are concentrated at major junctions rather than
+                // scattered randomly across minor residential crossings.
                 const auto add_signal_unit=[&](float sx,float sz,float phase_group) {
                     const float ground=terrain_height(sx,sz)+0.15f;
                     const float top=ground+4.75f;
@@ -2048,13 +2075,17 @@ struct VulkanRenderer::Impl {
                                           {sx+0.19f,ly,head_z-0.025f},
                                           {sx+0.19f,ly+0.27f,head_z-0.025f},
                                           {sx-0.19f,ly+0.27f,head_z-0.025f},
-                                          lights[static_cast<std::size_t>(lamp)],
-                                          phase_group);
+                                          lights[static_cast<std::size_t>(lamp)],phase_group);
                     }
                 };
-                if((junction_index%7u)==0u) {
-                    add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f,0.75f);
-                    add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f,1.0f);
+                const bool major_junction=std::max(junction.width_a,junction.width_b)>=13.0f;
+                if(major_junction && (junction_index%3u)==0u) {
+                    const auto& t=junction.tangent_a;
+                    const float nx=-t[1], nz=t[0];
+                    add_signal_unit(jx+t[0]*(radius+1.5f)+nx*(radius+1.5f),
+                                    jz+t[1]*(radius+1.5f)+nz*(radius+1.5f),0.75f);
+                    add_signal_unit(jx-t[0]*(radius+1.5f)-nx*(radius+1.5f),
+                                    jz-t[1]*(radius+1.5f)-nz*(radius+1.5f),1.0f);
                 }
             }
             // Road-aware landmark placement. Candidates are block-centres,
