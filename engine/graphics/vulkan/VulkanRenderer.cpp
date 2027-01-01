@@ -43,7 +43,7 @@ constexpr std::array<Vertex, 8> CubeVertices{{
     {{-1.0f,  1.0f,  1.0f}, {1.0f, 0.2f, 0.8f}}
 }};
 
-constexpr std::array<std::uint16_t, 36> CubeIndices{{
+constexpr std::array<std::uint32_t, 36> CubeIndices{{
     0, 2, 1, 0, 3, 2,
     4, 5, 6, 4, 6, 7,
     0, 1, 5, 0, 5, 4,
@@ -107,7 +107,7 @@ Mat4 RotationY(float angle)
 Mat4 Perspective(float aspect, float fov_degrees)
 {
     constexpr float near_plane = 0.1f;
-    constexpr float far_plane = 250.0f;
+    constexpr float far_plane = 12000.0f;
     constexpr float pi = 3.14159265359f;
     const float fov = std::clamp(fov_degrees, 30.0f, 110.0f) * pi / 180.0f;
     const float scale = 1.0f / std::tan(fov * 0.5f);
@@ -290,7 +290,7 @@ struct VulkanRenderer::Impl {
 
     float rotation = 0.0f;
     float field_of_view = 75.0f;
-    std::array<float, 3> camera_position{0.0f, 1.72f, 10.0f};
+    std::array<float, 3> camera_position{0.0f, 14.0f, 10.0f};
     float camera_yaw = 0.0f;
     float camera_pitch = -0.22f;
     float vertical_velocity = 0.0f;
@@ -1036,7 +1036,7 @@ struct VulkanRenderer::Impl {
             vkCmdBindVertexBuffers(
                 command_buffers[i], 0, 1, &vertex_buffer, &offset);
             vkCmdBindIndexBuffer(
-                command_buffers[i], index_buffer, 0, VK_INDEX_TYPE_UINT16);
+                command_buffers[i], index_buffer, 0, VK_INDEX_TYPE_UINT32);
 
             vkCmdEndRenderPass(command_buffers[i]);
             if (vkEndCommandBuffer(command_buffers[i]) != VK_SUCCESS) {
@@ -1076,7 +1076,7 @@ struct VulkanRenderer::Impl {
         }
 
         std::vector<Vertex> vertices(CubeVertices.begin(), CubeVertices.end());
-        std::vector<std::uint16_t> indices(CubeIndices.begin(), CubeIndices.end());
+        std::vector<std::uint32_t> indices(CubeIndices.begin(), CubeIndices.end());
         world_first_index = static_cast<std::uint32_t>(indices.size());
 
         auto add_triangle = [&](const std::array<float,3>& a,
@@ -1101,51 +1101,135 @@ struct VulkanRenderer::Impl {
             add_triangle(a,d,e,color,color,color);
         };
 
-        // Tropical ocean: a broad blue surface surrounding the island.
-        const std::array<float,3> ocean_color{0.035f,0.34f,0.48f};
-        add_quad({-120.0f,-0.28f,-120.0f},{120.0f,-0.28f,-120.0f},
-                 {120.0f,-0.28f,120.0f},{-120.0f,-0.28f,120.0f},ocean_color);
+        // A 124 km Finnish-style island. The polar grid concentrates samples
+        // near the playable centre and progressively reduces detail towards
+        // the horizon. World units are metres.
+        constexpr float island_radius = 62000.0f;
+        constexpr int island_rings = 512;
+        constexpr int island_segments = 1024;
+        constexpr float pi = 3.14159265359f;
+        const auto river_z = [](float x) {
+            return 11800.0f * std::sin(x / 14500.0f) +
+                   3100.0f * std::sin(x / 3900.0f + 0.7f);
+        };
+        const auto terrain_height = [&](float x, float z) {
+            const float broad = 24.0f * std::sin(x * 0.000115f + 0.4f) *
+                                std::cos(z * 0.000092f - 0.8f);
+            const float hills = 11.0f * std::sin(x * 0.00039f + z * 0.00021f) *
+                                std::sin(z * 0.00031f - x * 0.00017f);
+            const float detail = 2.4f * std::sin(x * 0.0041f + z * 0.0027f) *
+                                 std::cos(z * 0.0036f);
+            const float river_distance = std::abs(z - river_z(x));
+            const float river_basin = 17.0f *
+                (1.0f - std::clamp(river_distance / 520.0f, 0.0f, 1.0f));
+            const auto lake_basin = [&](float cx, float cz, float rx, float rz) {
+                const float q = std::sqrt(
+                    ((x-cx)*(x-cx))/(rx*rx) + ((z-cz)*(z-cz))/(rz*rz));
+                return 22.0f * (1.0f - std::clamp(q, 0.0f, 1.0f));
+            };
+            const float basin = std::max({river_basin,
+                lake_basin(-14500.0f, 9000.0f, 3600.0f, 2600.0f),
+                lake_basin(20500.0f, -13500.0f, 2800.0f, 3900.0f),
+                lake_basin(40500.0f, 17500.0f, 1900.0f, 1500.0f)});
+            return 12.0f + broad + hills + detail - basin;
+        };
+        const auto lake_contains = [](float x, float z, float cx, float cz,
+                                      float rx, float rz) {
+            const float dx = (x-cx)/rx;
+            const float dz = (z-cz)/rz;
+            return dx*dx + dz*dz < 1.0f;
+        };
+        const auto river_distance_at = [&](float x, float z) {
+            return std::abs(z-river_z(x));
+        };
 
-        // Raised sandy island with a green interior and a gently irregular shore.
-        constexpr int island_segments = 96;
-        constexpr int island_rings = 18;
-        constexpr float island_radius = 16.0f;
-        std::vector<std::array<float,3>> island_points;
-        std::vector<std::array<float,3>> island_colors;
+        // Open sea extends beyond the island coastline; the far clip plane
+        // is sized for landscape-scale vistas rather than the old tiny diorama.
+        const std::array<float,3> ocean_color{0.035f,0.23f,0.31f};
+        add_quad({-150000.0f,-3.0f,-150000.0f},
+                 {150000.0f,-3.0f,-150000.0f},
+                 {150000.0f,-3.0f,150000.0f},
+                 {-150000.0f,-3.0f,150000.0f},ocean_color);
+
+        const std::uint32_t island_base =
+            static_cast<std::uint32_t>(vertices.size());
         for (int ring=0; ring<=island_rings; ++ring) {
-            const float radial = static_cast<float>(ring)/island_rings;
+            const float t=static_cast<float>(ring)/island_rings;
+            const float radial=std::pow(t,1.72f);
             for (int segment=0; segment<island_segments; ++segment) {
-                const float angle = 6.28318530718f*segment/island_segments;
-                const float shore_noise = 0.45f*std::sin(angle*5.0f)+
-                                          0.24f*std::sin(angle*11.0f+0.7f);
-                const float radius = radial*(island_radius+shore_noise);
-                const float x = std::cos(angle)*radius;
-                const float z = std::sin(angle)*radius;
-                const float height = 0.10f + 0.42f*(1.0f-radial) +
-                                     0.035f*std::sin(x*0.7f)*std::cos(z*0.55f);
-                island_points.push_back({x,height,z});
-                if (radial > 0.88f) island_colors.push_back({0.78f,0.65f,0.39f});
-                else if (radial > 0.78f) island_colors.push_back({0.48f,0.49f,0.24f});
-                else {
-                    const float variation=0.035f*std::sin(x*1.8f+z);
-                    island_colors.push_back({0.12f+variation,0.38f+variation,0.16f});
-                }
+                const float angle=2.0f*pi*segment/island_segments;
+                const float shore=1.0f +
+                    0.0032f*std::sin(angle*7.0f) +
+                    0.0018f*std::sin(angle*19.0f+0.8f);
+                const float radius=island_radius*radial*shore;
+                const float x=std::cos(angle)*radius;
+                const float z=std::sin(angle)*radius;
+                const float y=terrain_height(x,z);
+                const float edge=std::clamp((1.0f-radial)/0.045f,0.0f,1.0f);
+                const float grass=0.5f+0.5f*std::sin(x*0.0007f+z*0.0004f);
+                const std::array<float,3> color{
+                    0.13f+0.055f*grass+0.20f*(1.0f-edge),
+                    0.29f+0.13f*grass+0.12f*(1.0f-edge),
+                    0.12f+0.045f*grass+0.035f*(1.0f-edge)};
+                vertices.push_back({{x,y,z},{color[0],color[1],color[2]}});
             }
-        }
-        const auto island_base=static_cast<std::uint16_t>(vertices.size());
-        for (std::size_t i=0;i<island_points.size();++i) {
-            const auto& p=island_points[i]; const auto& col=island_colors[i];
-            vertices.push_back({{p[0],p[1],p[2]},{col[0],col[1],col[2]}});
         }
         for (int ring=0;ring<island_rings;++ring) {
             for (int segment=0;segment<island_segments;++segment) {
-                const auto a=static_cast<std::uint16_t>(island_base+ring*island_segments+segment);
-                const auto b=static_cast<std::uint16_t>(island_base+ring*island_segments+(segment+1)%island_segments);
-                const auto d=static_cast<std::uint16_t>(island_base+(ring+1)*island_segments+(segment+1)%island_segments);
-                const auto e=static_cast<std::uint16_t>(island_base+(ring+1)*island_segments+segment);
+                const std::uint32_t a=island_base+ring*island_segments+segment;
+                const std::uint32_t b=island_base+ring*island_segments+
+                    (segment+1)%island_segments;
+                const std::uint32_t d=island_base+(ring+1)*island_segments+
+                    (segment+1)%island_segments;
+                const std::uint32_t e=island_base+(ring+1)*island_segments+segment;
                 indices.insert(indices.end(),{a,b,d,a,d,e});
             }
         }
+
+        // A broad, winding Finnish river follows a continuous analytic
+        // centreline, so its course remains seamless across the landscape.
+        constexpr int river_segments=768;
+        constexpr float river_half_width=95.0f;
+        for(int i=0;i<river_segments;++i) {
+            const float x0=-island_radius+200.0f+
+                (2.0f*island_radius-400.0f)*i/river_segments;
+            const float x1=-island_radius+200.0f+
+                (2.0f*island_radius-400.0f)*(i+1)/river_segments;
+            const float z0=river_z(x0), z1=river_z(x1);
+            const float dx=x1-x0, dz=z1-z0;
+            const float inv=1.0f/std::sqrt(dx*dx+dz*dz);
+            const float nx=-dz*inv, nz=dx*inv;
+            const float y0=terrain_height(x0,z0)+3.0f;
+            const float y1=terrain_height(x1,z1)+3.0f;
+            add_quad({x0+nx*river_half_width,y0,z0+nz*river_half_width},
+                     {x1+nx*river_half_width,y1,z1+nz*river_half_width},
+                     {x1-nx*river_half_width,y1,z1-nz*river_half_width},
+                     {x0-nx*river_half_width,y0,z0-nz*river_half_width},
+                     {0.055f,0.31f,0.37f});
+        }
+
+        // Three connected-to-terrain lake basins with calm, dark freshwater.
+        const auto add_lake = [&](float cx,float cz,float rx,float rz,float water_y) {
+            constexpr int lake_steps=96;
+            const std::uint32_t center=static_cast<std::uint32_t>(vertices.size());
+            vertices.push_back({{cx,water_y,cz},{0.035f,0.24f,0.29f}});
+            const std::uint32_t rim=static_cast<std::uint32_t>(vertices.size());
+            for(int i=0;i<=lake_steps;++i) {
+                const float a=2.0f*pi*i/lake_steps;
+                const float irregular=1.0f+0.025f*std::sin(a*7.0f)+
+                                      0.012f*std::sin(a*13.0f+0.5f);
+                vertices.push_back({{cx+std::cos(a)*rx*irregular,water_y,
+                                     cz+std::sin(a)*rz*irregular},
+                                    {0.055f,0.30f,0.36f}});
+            }
+            for(int i=0;i<lake_steps;++i) {
+                indices.insert(indices.end(),{center,rim+static_cast<std::uint32_t>(i),
+                                               rim+static_cast<std::uint32_t>(i+1)});
+            }
+        };
+        add_lake(-14500.0f,9000.0f,3600.0f,2600.0f,4.0f);
+        add_lake(20500.0f,-13500.0f,2800.0f,3900.0f,4.0f);
+        add_lake(40500.0f,17500.0f,1900.0f,1500.0f,4.0f);
 
         // Procedural palms: tapered, subtly curved ring-built trunks with
         // segmented bark, a crown, curved rachises and dozens of tapered leaflets.
@@ -1626,7 +1710,7 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("PBR material pipeline, lit tropical island, palms, sky, sun, gravity, and camera ready.");
+        Logger::Info("Qorvexa 124 km Finnish island, river, lakes, procedural terrain, palms, sky, sun, gravity, and camera ready.");
         return true;
     }
 
@@ -1851,12 +1935,16 @@ struct VulkanRenderer::Impl {
         const float radial_distance = std::sqrt(
             camera_position[0]*camera_position[0] +
             camera_position[2]*camera_position[2]);
-        const float island_edge = 16.0f +
-            0.45f*std::sin(std::atan2(camera_position[2],camera_position[0])*5.0f) +
-            0.24f*std::sin(std::atan2(camera_position[2],camera_position[0])*11.0f+0.7f);
+                constexpr float island_edge = 62000.0f;
         const bool over_island = radial_distance < island_edge;
         const float terrain_height = over_island
-            ? 0.10f + 0.42f*(1.0f-radial_distance/16.0f) : -0.28f;
+            ? 12.0f + 24.0f * std::sin(camera_position[0] * 0.000115f + 0.4f) *
+                         std::cos(camera_position[2] * 0.000092f - 0.8f) +
+                    11.0f * std::sin(camera_position[0] * 0.00039f +
+                                     camera_position[2] * 0.00021f) *
+                         std::sin(camera_position[2] * 0.00031f -
+                                  camera_position[0] * 0.00017f)
+            : -3.0f;
         constexpr float eye_height = 1.72f;
         constexpr float gravity = 18.0f;
         const float ground_eye_height = terrain_height + eye_height;
@@ -1868,7 +1956,7 @@ struct VulkanRenderer::Impl {
             vertical_velocity = 0.0f;
         }
         if (camera_position[1] < -7.0f) {
-            camera_position = {0.0f, 1.72f, 10.0f};
+            camera_position = {0.0f, 14.0f, 10.0f};
             vertical_velocity = 0.0f;
         }
         const Mat4 model = Multiply(
