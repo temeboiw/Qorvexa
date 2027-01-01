@@ -336,3 +336,24 @@ the full 124 km landscape. Press **F** again to return to walking mode.
 The flight buttons are rendered in the Vulkan HUD and use screen-relative hit
 zones so their positions scale with the window dimensions. Keyboard controls
 remain available on desktop.
+
+
+## Live shell altitude teleport
+
+While Qorvexa is running, open a second Ubuntu/proot shell in the same
+environment and run:
+
+```bash
+cd ~/Qorvexa
+./tools/teleport.sh 0.1km
+./tools/teleport.sh 4.4km
+./tools/teleport.sh 250m
+```
+
+The command sends a live request to the running renderer through a local
+named pipe at `/tmp/qorvexa-teleport.fifo`. Altitude is measured above the
+scene's sea-level reference; the camera eye offset is accounted for. The
+current horizontal position and view direction are preserved, and flight
+mode is enabled after teleporting. Supported units are `km`, `m`, or no
+suffix (metres). Supported altitude range is -1 km to 100 km. Keep Qorvexa
+running and execute the helper from another proot shell.
