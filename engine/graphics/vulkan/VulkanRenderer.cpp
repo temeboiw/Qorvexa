@@ -262,18 +262,6 @@ struct VulkanRenderer::Impl {
         std::uint32_t index_count = 0;
     };
 
-    // Two directional lane-centre segments per road section. Kept in world
-    // coordinates for future vehicle and pedestrian navigation systems.
-    struct RoadLaneSegment {
-        std::array<float,3> start{};
-        std::array<float,3> end{};
-        std::array<float,3> tangent{};
-        float width = 3.25f;
-        float speed_limit_mps = 13.9f;
-        std::uint32_t road_id = 0;
-        std::uint8_t direction = 0;
-    };
-
     struct WindNode {
         std::array<float, 3> position{};
         std::array<float, 3> velocity{};
@@ -3196,6 +3184,12 @@ void VulkanRenderer::SetFieldOfView(float degrees) noexcept
 float VulkanRenderer::GetFieldOfView() const noexcept
 {
     return impl_ ? impl_->field_of_view : 75.0f;
+}
+
+const std::vector<RoadLaneSegment>& VulkanRenderer::GetRoadLaneSegments() const noexcept
+{
+    static const std::vector<RoadLaneSegment> empty;
+    return impl_ ? impl_->road_lane_segments : empty;
 }
 
 void VulkanRenderer::SetCameraConfig(const CameraConfig& config) noexcept
