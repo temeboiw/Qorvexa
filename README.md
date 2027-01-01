@@ -537,7 +537,7 @@ GPU texture residency or visible textured materials.
 
 ## Human-scale city pass
 
-- City street spacing is now approximately 105-115 m, with roads about 15 m wide.
+- The initial city pass used approximately 105-115 m street spacing; the newer five-district pass below supersedes that layout with 62 m local street spacing.
 - Building footprints occupy roughly 52-62% of a block, leaving visible street and lot
   space instead of wall-to-wall megastructures.
 - Most neighbourhood buildings are approximately 7-22 m tall. A limited central
@@ -580,3 +580,41 @@ The generated houses are a low-poly architectural foundation. Accurate parcel fo
 - Generated road surfaces include broken yellow centre markings and continuous pale edge markings.
 - VulkanRenderer::GetRoadLaneSegments() exposes generated lane segments in world coordinates, including endpoints, forward tangent, width, direction, road ID and speed limit (metres/second). This is navigation data for future vehicle AI; it does not yet spawn cars or implement traffic behaviour.
 - Junction geometry is generated from actual spline crossings rather than a fixed grid of decorative patches.
+
+
+## Five-district compact city and street infrastructure
+
+The latest city layout replaces the earlier three separated urban regions with
+five adjoining named districts around the downtown spawn:
+
+- **Solstice Downtown** — the central mixed-use core and main plaza.
+- **Palmhaven** — low-rise residential streets, porches and a higher share of garages.
+- **Calle Verde** — denser pastel residential blocks, shops and small apartments.
+- **Azure Coast** — the coastal residential district with varied house and roof styles.
+- **Ironwood** — workshops, small commercial buildings and practical low-rise housing.
+
+The local street grid uses roughly 62 m spacing. Each district has thirteen
+gently curved streets in each direction, short blocks and curved connectors
+between district edges. Road geometry is sampled along the curves, with
+rounded ends and filled junction aprons. Each road carries two directional
+lane-centre paths exposed through `VulkanRenderer::GetRoadLaneSegments()`.
+
+Residential lots are denser and use four small detached homes per lot cluster.
+Front doors and porches are rotated toward the nearest street. Some homes have
+attached garage volumes and front-facing sectional garage doors; driveway
+geometry is generated from the garage or entrance toward the nearest sidewalk.
+Other homes retain a front path and garden rather than repeating the same
+garage layout.
+
+Sidewalk strips and curb edges follow the curved road samples on both sides.
+Junctions receive zebra-crossing markings. Streetlight poles and overhead
+fixtures are placed at intervals along the sidewalks. Selected intersections
+receive traffic-signal poles with red, amber and green aspects.
+
+This is still a procedural visual and navigation foundation: the streetlights
+and traffic-signal aspects are static geometry, not dynamic light sources or a
+timed signal controller. There are no cars or NPC traffic agents yet. Lane
+turn-connection graphs, signal phases, pedestrian navigation, vehicle
+collision handling and pathfinding remain future systems. The road and house
+geometry has not been compiled or visually validated on the target Mali GPU
+in this commit.
