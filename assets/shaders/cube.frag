@@ -87,21 +87,34 @@ float volumetricCloudDensity(vec3 planetPositionKm, float time) {
         altitudeKm,
         planetPositionKm.z + time * 0.0031
     );
-    vec3 broadCoordinates = localPosition * vec3(0.22, 0.82, 0.22);
-    float billows = noise3(broadCoordinates + vec3(11.7, 3.1, 27.4));
-    float erosion = noise3(
-        broadCoordinates * 2.15 + vec3(4.2, 19.3, 8.6)
-    );
+    // Large, slowly varying billows are warped by smaller turbulent
+    // structures. This avoids the repeated square-cell look of a single
+    // thresholded noise octave and produces rounded cloud masses.
+    vec3 p = localPosition * vec3(0.115, 0.42, 0.115);
+    vec3 warp = vec3(
+        noise3(p * 0.42 + vec3(13.1, 2.7, 8.4)),
+        noise3(p * 0.42 + vec3(4.8, 17.2, 21.6)),
+        noise3(p * 0.42 + vec3(25.3, 9.1, 3.7))
+    ) - 0.5;
+    p += warp * 1.65;
 
-    float cloudShape = smoothstep(
-        0.49, 0.69,
-        billows + (erosion - 0.5) * 0.22
-    );
+    float broad = noise3(p + vec3(11.7, 3.1, 27.4));
+    float medium = noise3(p * 2.05 + vec3(4.2, 19.3, 8.6));
+    float fine = noise3(p * 4.15 + vec3(18.4, 5.6, 31.2));
+    float shapeField = broad * 0.66 + medium * 0.25 + fine * 0.09;
+
+    // Soft cloud boundaries with a broken, cauliflower-like erosion edge.
+    float threshold = mix(0.56, 0.64, layerHeight);
+    float cloudShape = smoothstep(threshold - 0.105, threshold + 0.105,
+                                  shapeField);
+    float edgeErosion = smoothstep(0.30, 0.78, fine);
+    cloudShape *= mix(0.78, 1.0, edgeErosion);
+
     float verticalShape =
-        smoothstep(0.015, 0.20, layerHeight) *
-        (1.0 - smoothstep(0.70, 1.0, layerHeight));
+        smoothstep(0.0, 0.17, layerHeight) *
+        (1.0 - smoothstep(0.72, 1.0, layerHeight));
 
-    return cloudShape * verticalShape * 2.35;
+    return cloudShape * verticalShape * 1.75;
 }
 
 // Intersect the view ray with a curved atmospheric shell and integrate
@@ -179,7 +192,7 @@ vec3 renderVolumetricClouds(
     // Use more samples for shallow rays, whose curved-shell path is longer.
     // Overhead views stay cheaper; horizon clouds retain enough depth samples.
     int marchSteps = int(clamp(
-        ceil((marchEnd - marchStart) / 1.3), 8.0, 24.0
+        ceil((marchEnd - marchStart) / 0.65), 24.0, 64.0
     ));
     float stepLength = (marchEnd - marchStart) / float(marchSteps);
     float transmittance = 1.0;
@@ -407,14 +420,32 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     float latitude = abs(normal.y);
     surface = mix(surface, vec3(0.78,0.84,0.88), smoothstep(0.79,0.94,latitude));
 
-    vec3 cloudPoint = normal * 28.0 + vec3(time * 0.0015, 0.0, -time * 0.0009);
-    float cloudNoise = noise3(cloudPoint) * 0.68 +
-                       noise3(cloudPoint * 2.4 + 8.3) * 0.32;
-    float clouds = smoothstep(0.55,0.73,cloudNoise) * 0.30;
+    // Globe-scale cloud bands use warped spherical noise at several
+    // frequencies. Broad weather systems stay continuous across the poles
+    // and longitude seam instead of forming a square/checker pattern.
+    vec3 cloudPoint = normal * 5.8 +
+        vec3(time * 0.00012, time * 0.000035, -time * 0.00009);
+    vec3 cloudWarp = vec3(
+        noise3(normal * 3.2 + vec3(8.1, 2.4, 17.3)),
+        noise3(normal * 3.2 + vec3(21.7, 13.5, 4.2)),
+        noise3(normal * 3.2 + vec3(3.6, 19.2, 11.8))
+    ) - 0.5;
+    vec3 warpedCloudPoint = cloudPoint + cloudWarp * 2.1;
+    float cloudBroad = noise3(warpedCloudPoint);
+    float cloudMedium = noise3(warpedCloudPoint * 2.15 + 7.3);
+    float cloudFine = noise3(warpedCloudPoint * 4.4 + 19.1);
+    float cloudField = cloudBroad * 0.62 +
+                       cloudMedium * 0.27 +
+                       cloudFine * 0.11;
+    float cloudCoverage = smoothstep(0.48, 0.69, cloudField);
+    float clouds = cloudCoverage * 0.42;
     float sunlight = max(dot(normal, SUN_DIRECTION),0.0);
     vec3 diffuse = surface * (0.075 + 1.18 * sunlight);
-    vec3 litClouds = mix(vec3(0.12,0.15,0.20), vec3(0.92,0.95,1.0),
-                         0.22 + 0.78*sunlight);
+    vec3 cloudShadow = vec3(0.075, 0.105, 0.15);
+    vec3 litClouds = mix(cloudShadow, vec3(0.94,0.97,1.0),
+                         0.18 + 0.82*sunlight);
+    // Cloud cover is translucent and broken: coastlines and ocean remain
+    // visible through gaps, while thick systems read as soft white masses.
     vec3 planet = mix(diffuse, litClouds, clouds);
     float limb = pow(1.0-max(dot(-ray,normal),0.0),5.0);
     planet += vec3(0.12,0.38,0.95) * limb * 1.25;
