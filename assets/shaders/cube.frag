@@ -437,18 +437,45 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     float cloudBroad = noise3(cloudPoint);
     float cloudDetail = noise3(cloudPoint * 2.0 + vec3(9.3, 3.7, 15.1));
     float cloudField = cloudBroad * 0.78 + cloudDetail * 0.22;
-    float cloudCoverage = smoothstep(0.34, 0.57, cloudField);
-    float cloudBanks = smoothstep(0.43, 0.70, cloudDetail);
-    float clouds = clamp(cloudCoverage * 0.72 + cloudBanks * 0.12, 0.0, 0.86);
-    float sunlight = max(dot(normal, SUN_DIRECTION),0.0);
-    vec3 diffuse = surface * (0.075 + 1.18 * sunlight);
-    vec3 cloudShadow = vec3(0.055, 0.085, 0.13);
-    vec3 litClouds = mix(cloudShadow, vec3(0.96,0.98,1.0),
-                         0.16 + 0.84*sunlight);
-    // Dense global cloud banks, with visible darker storm structure.
-    vec3 planet = mix(diffuse, litClouds, clouds);
-    float limb = pow(1.0-max(dot(-ray,normal),0.0),5.0);
-    planet += vec3(0.12,0.38,0.95) * limb * 1.25;
+    float cloudCoverage = smoothstep(0.405, 0.665, cloudField);
+    float cloudBanks = smoothstep(0.48, 0.76, cloudDetail);
+    // Keep broad weather systems visible without allowing cloud cover to
+    // bleach the entire globe into a featureless white sphere.
+    float clouds = clamp(cloudCoverage * 0.43 + cloudBanks * 0.09, 0.0, 0.52);
+
+    float sunlight = max(dot(normal, SUN_DIRECTION), 0.0);
+    float dayFactor = smoothstep(-0.12, 0.16, dot(normal, SUN_DIRECTION));
+    float ambient = mix(0.012, 0.075, dayFactor);
+    vec3 diffuse = surface * (ambient + 1.12 * sunlight);
+
+    // Subtle night-side illumination over land, like distant settlements.
+    float settlementPattern = noise3(normal * 185.0 + vec3(31.0, 7.0, 19.0));
+    float settlementMask = smoothstep(0.57, 0.78, settlementPattern) *
+                           smoothstep(0.45, 0.72, land);
+    vec3 nightLights = vec3(1.0, 0.48, 0.16) *
+                       settlementMask * (1.0 - dayFactor) * 0.22;
+    diffuse += nightLights;
+
+    // Cloud tops are bright in sunlight, but retain blue-grey storm shadows.
+    float cloudSun = smoothstep(0.02, 0.72, sunlight);
+    vec3 cloudShadow = vec3(0.035, 0.055, 0.085);
+    vec3 cloudLit = mix(vec3(0.48, 0.57, 0.68),
+                        vec3(0.88, 0.92, 0.97), cloudSun);
+    vec3 cloudColour = mix(cloudShadow, cloudLit,
+                           0.30 + 0.70 * cloudDetail);
+    vec3 planet = mix(diffuse, cloudColour, clouds);
+
+    // A restrained ocean glint gives the sunlit water a directional sheen.
+    vec3 viewDirection = -ray;
+    vec3 halfVector = normalize(SUN_DIRECTION + viewDirection);
+    float oceanMask = 1.0 - smoothstep(0.35, 0.68, land);
+    float oceanGlint = pow(max(dot(normal, halfVector), 0.0), 72.0) *
+                       oceanMask * sunlight;
+    planet += vec3(0.30, 0.43, 0.58) * oceanGlint * 0.42;
+
+    // Thin blue atmospheric limb, strongest at the edge of the globe.
+    float limb = pow(1.0 - max(dot(-ray, normal), 0.0), 5.0);
+    planet += vec3(0.045, 0.20, 0.52) * limb * 0.72;
     return planet;
 }
 
