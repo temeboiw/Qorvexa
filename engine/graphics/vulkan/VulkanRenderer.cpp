@@ -1160,6 +1160,39 @@ struct VulkanRenderer::Impl {
                     }
                 }
             }
+
+            // Small clustered coconuts tucked beneath the crown.
+            for (int nut=0; nut<3; ++nut) {
+                const float nut_angle=phase+nut*2.0943951f;
+                const float cx=crown_x+std::cos(nut_angle)*0.20f*scale;
+                const float cy=crown_y-0.18f*scale;
+                const float cz=crown_z+std::sin(nut_angle)*0.20f*scale;
+                constexpr int nut_rings=6;
+                constexpr int nut_sides=9;
+                const auto nut_base=static_cast<std::uint16_t>(vertices.size());
+                for(int ring=0;ring<=nut_rings;++ring) {
+                    const float latitude=-1.5707963f+3.14159265f*ring/nut_rings;
+                    for(int side=0;side<nut_sides;++side) {
+                        const float longitude=6.2831853f*side/nut_sides;
+                        const float radius=0.13f*scale*std::cos(latitude);
+                        const float shade=0.82f+0.18f*std::sin(longitude*2.0f+nut);
+                        vertices.push_back({{
+                            cx+radius*std::cos(longitude),
+                            cy+0.16f*scale*std::sin(latitude),
+                            cz+radius*std::sin(longitude)},
+                            {0.30f*shade,0.16f*shade,0.055f*shade}});
+                    }
+                }
+                for(int ring=0;ring<nut_rings;++ring) {
+                    for(int side=0;side<nut_sides;++side) {
+                        const auto a=static_cast<std::uint16_t>(nut_base+ring*nut_sides+side);
+                        const auto b=static_cast<std::uint16_t>(nut_base+ring*nut_sides+(side+1)%nut_sides);
+                        const auto d=static_cast<std::uint16_t>(nut_base+(ring+1)*nut_sides+(side+1)%nut_sides);
+                        const auto e=static_cast<std::uint16_t>(nut_base+(ring+1)*nut_sides+side);
+                        indices.insert(indices.end(),{a,b,d,a,d,e});
+                    }
+                }
+            }
         };
 
         add_palm(-8.0f,-5.5f,1.08f,0.2f);
