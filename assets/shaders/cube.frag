@@ -104,8 +104,8 @@ float volumetricCloudDensity(vec3 planetPositionKm, float time) {
     float shapeField = broad * 0.66 + medium * 0.25 + fine * 0.09;
 
     // Soft cloud boundaries with a broken, cauliflower-like erosion edge.
-    float threshold = mix(0.475, 0.565, layerHeight);
-    float cloudShape = smoothstep(threshold - 0.105, threshold + 0.105,
+    float threshold = mix(0.605, 0.690, layerHeight);
+    float cloudShape = smoothstep(threshold - 0.075, threshold + 0.075,
                                   shapeField);
     float edgeErosion = smoothstep(0.30, 0.78, fine);
     cloudShape *= mix(0.78, 1.0, edgeErosion);
@@ -114,7 +114,7 @@ float volumetricCloudDensity(vec3 planetPositionKm, float time) {
         smoothstep(0.0, 0.17, layerHeight) *
         (1.0 - smoothstep(0.72, 1.0, layerHeight));
 
-    return cloudShape * verticalShape * 2.45;
+    return cloudShape * verticalShape * 1.15;
 }
 
 // Intersect the view ray with a curved atmospheric shell and integrate
@@ -192,7 +192,7 @@ vec3 renderVolumetricClouds(
     // Use more samples for shallow rays, whose curved-shell path is longer.
     // Overhead views stay cheaper; horizon clouds retain enough depth samples.
     int marchSteps = int(clamp(
-        ceil((marchEnd - marchStart) / 0.85), 20.0, 40.0
+        ceil((marchEnd - marchStart) / 1.35), 12.0, 24.0
     ));
     float stepLength = (marchEnd - marchStart) / float(marchSteps);
     float transmittance = 1.0;
@@ -210,7 +210,7 @@ vec3 renderVolumetricClouds(
         float density = volumetricCloudDensity(samplePosition, time);
         if (density > 0.001) {
             float sampleAlpha =
-                1.0 - exp(-density * stepLength * 0.72);
+                1.0 - exp(-density * stepLength * 0.42);
 
             float altitudeKm =
                 length(samplePosition) - planetRadiusKm;
@@ -298,7 +298,7 @@ vec3 integrateVolumetricFog(vec3 surfaceColour, vec3 rayOrigin, vec3 rayEnd) {
                              vec3(pushData.cameraTime.w * 0.006, 0.0,
                                   -pushData.cameraTime.w * 0.003);
         float weatherNoise = noise3(noisePosition);
-        float density = 0.00034 * verticalFalloff *
+        float density = 0.000075 * verticalFalloff *
                         (0.72 + 0.56 * weatherNoise);
         float stepTransmittance = exp(-density * stepLength);
         float stepScattering = transmittance * (1.0 - stepTransmittance);
@@ -437,11 +437,11 @@ vec3 renderGlobalPlanet(vec3 direction, float time, out float hit) {
     float cloudBroad = noise3(cloudPoint);
     float cloudDetail = noise3(cloudPoint * 2.0 + vec3(9.3, 3.7, 15.1));
     float cloudField = cloudBroad * 0.78 + cloudDetail * 0.22;
-    float cloudCoverage = smoothstep(0.405, 0.665, cloudField);
-    float cloudBanks = smoothstep(0.48, 0.76, cloudDetail);
+    float cloudCoverage = smoothstep(0.525, 0.755, cloudField);
+    float cloudBanks = smoothstep(0.625, 0.855, cloudDetail);
     // Keep broad weather systems visible without allowing cloud cover to
     // bleach the entire globe into a featureless white sphere.
-    float clouds = clamp(cloudCoverage * 0.43 + cloudBanks * 0.09, 0.0, 0.52);
+    float clouds = clamp(cloudCoverage * 0.22 + cloudBanks * 0.035, 0.0, 0.28);
 
     float sunlight = max(dot(normal, SUN_DIRECTION), 0.0);
     float dayFactor = smoothstep(-0.12, 0.16, dot(normal, SUN_DIRECTION));
