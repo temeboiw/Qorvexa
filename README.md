@@ -376,3 +376,13 @@ running and execute the helper from another proot shell.
 - The solar disc remains visible through the transition. Volumetric clouds remain in the lower atmosphere and are not rendered as a flat overlay.
 
 Use the live shell teleport to explore the transition, for example: bash tools/teleport.sh 20km, bash tools/teleport.sh 50km, and bash tools/teleport.sh 100km. This is a real-time procedural visual approximation; it does not yet include a physically modelled spherical Earth, orbital objects, or astronomical catalogues.
+
+## Graphics V12 — Astronomical Sun and solar illumination
+
+- Replaced the stylized, procedurally textured Sun with a clean stellar disc; the old photosphere noise, decorative radial rays, and exaggerated corona are removed.
+- Solar angular radius is calculated from the real solar radius (696,340 km) and mean Earth–Sun distance (149,597,870.7 km), rather than guessed in shader degrees.
+- The solar disc remains visible against deep space because it is composited after the atmosphere-to-space transition.
+- The Sun remains a directional light source at the real astronomical distance. A literal 1 AU mesh is deliberately avoided because it would add no useful parallax at this scale and would introduce floating-point precision problems.
+- Increased and neutralized the renderer's exposure-normalized direct solar illumination so surfaces receive consistent daylight according to their orientation to the Sun.
+
+The renderer still uses a fixed solar direction and an exposure-normalized lighting model; it does not yet implement a physically calibrated camera exposure, full spectral radiative transfer, dynamic orbital position, or shadow maps. The 1 AU and solar-radius constants determine the true apparent disc size, while the distant light direction represents sunlight across the local scene.
