@@ -1555,8 +1555,8 @@ struct VulkanRenderer::Impl {
                 const auto peak_b=point(0.0f,top+rise,eave_d);
                 add_quad(lf,rf,peak_f,peak_f,roof_tile);
                 add_quad(peak_b,peak_b,rb,lb,roof_tile);
-                add_quad(lf,peak_f,peak_b,lb,roof_tile);
-                add_quad(peak_f,rf,rb,peak_b,roof_tile);
+                add_quad(lf,lb,peak_b,peak_f,roof_tile);
+                add_quad(peak_f,peak_b,rb,rf,roof_tile);
                 add_triangle(lf,rf,peak_f,wall,wall,wall);
                 add_triangle(lb,peak_b,rb,wall,wall,wall);
             } else {
