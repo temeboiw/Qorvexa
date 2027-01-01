@@ -487,5 +487,7 @@ The city architecture is a procedural blockout, not finished GTA-quality assets:
 The current city materials are still vertex-colour based. There is no texture
 sampling/descriptor system in this renderer yet, so asynchronous image decode,
 GPU texture upload, mip residency and eviction are not claimed as complete.
-Those require a texture resource pipeline and actual texture assets; this
-milestone establishes the chunk/instance/memory foundations first.
+Those require Vulkan image allocation, staging transfers, samplers/descriptors,
+shader sampling and actual texture assets. The new bounded worker currently
+loads PPM P6 images asynchronously into CPU RGBA staging memory; it is not yet
+GPU texture residency or visible textured materials.
