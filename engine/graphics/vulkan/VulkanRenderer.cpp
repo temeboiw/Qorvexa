@@ -1732,6 +1732,16 @@ struct VulkanRenderer::Impl {
                             {city.x+span*0.78f,city.z+span*0.92f},
                             {city.x+span,city.z+span*0.42f},11.0f);
 
+            // Downtown's main approach bends out to the central river bridge,
+            // linking the city centre to the neighbourhoods on the far bank.
+            if(city.kind==0) {
+                const float bridge_z=river_z(city.x);
+                add_curved_road({city.x,city.z+span*0.18f},
+                                {city.x-95.0f,city.z+span*0.75f},
+                                {city.x+115.0f,bridge_z-360.0f},
+                                {city.x,bridge_z-145.0f},13.0f);
+            }
+
             // Detect geometric crossings between separate road splines and
             // fill each junction with a rounded asphalt apron. This avoids
             // pinholes where independently generated ribbons overlap.
@@ -1784,16 +1794,6 @@ struct VulkanRenderer::Impl {
                     indices.insert(indices.end(),{base,base+2u+static_cast<std::uint32_t>(k),
                                                    base+1u+static_cast<std::uint32_t>(k)});
             }
-            // Downtown's main approach bends out to the central river bridge,
-            // linking the city centre to the neighbourhoods on the far bank.
-            if(city.kind==0) {
-                const float bridge_z=river_z(city.x);
-                add_curved_road({city.x,city.z+span*0.18f},
-                                {city.x-95.0f,city.z+span*0.75f},
-                                {city.x+115.0f,bridge_z-360.0f},
-                                {city.x,bridge_z-145.0f},13.0f);
-            }
-
             constexpr int chunk_lots=4;
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
                 for(int gx0=-half;gx0<=half;gx0+=chunk_lots) {
