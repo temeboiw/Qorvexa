@@ -113,7 +113,14 @@ vec3 renderVolumetricClouds(
     const float planetRadiusKm = 6371.0;
     const float cloudBaseKm = 1.8;
     const float cloudTopKm = 4.4;
-    vec3 rayOrigin = vec3(0.0, planetRadiusKm + 0.00172, 0.0);
+    // Start the cloud ray at the actual camera position in the curved
+    // planet frame. This keeps the cloud deck visible and correctly parallaxed
+    // as the player flies around the 124 km island.
+    vec3 rayOrigin = vec3(
+        pushData.cameraTime.x * 0.001,
+        planetRadiusKm + pushData.cameraTime.y * 0.001,
+        pushData.cameraTime.z * 0.001
+    );
     float originProjection = dot(rayOrigin, direction);
 
     float outerRadius = planetRadiusKm + cloudTopKm;
@@ -134,10 +141,27 @@ vec3 renderVolumetricClouds(
     float innerDiscriminant =
         originProjection * originProjection - innerC;
 
-    float marchStart = innerDiscriminant >= 0.0
-        ? max(0.0, -originProjection + sqrt(innerDiscriminant))
-        : max(0.0, outerNear);
+    // The camera normally starts below the cloud base, inside the inner
+    // sphere. In that case march from the camera, not from the far-side exit
+    // of the inner sphere; the previous choice skipped overhead clouds.
+    float innerNear = innerDiscriminant >= 0.0
+        ? -originProjection - sqrt(innerDiscriminant)
+        : -1.0;
+    float innerFar = innerDiscriminant >= 0.0
+        ? -originProjection + sqrt(innerDiscriminant)
+        : -1.0;
+    bool cameraInsideCloudShell = length(rayOrigin) < innerRadius;
+    float marchStart = cameraInsideCloudShell
+        ? max(0.0, outerNear)
+        : (innerFar > 0.0 ? innerFar : max(0.0, outerNear));
     float marchEnd = outerFar;
+    if (cameraInsideCloudShell && direction.y > 0.0) {
+        marchStart = 0.0;
+    }
+    // Downward rays intersect the ground before the cloud shell can be seen.
+    if (direction.y <= 0.0 && cameraInsideCloudShell) {
+        return backgroundSky;
+    }
 
     if (marchEnd <= marchStart || marchEnd <= 0.0) {
         return backgroundSky;
