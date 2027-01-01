@@ -64,6 +64,132 @@ float cloudFbm(vec2 p) {
     return value / 0.9625;
 }
 
+// Cloud coordinates are kilometres in a local planet-centred frame.
+// The layer represents low/mid-level cumulus, with a 1.8 km base and
+// a 4.4 km top. Two 3D noise scales shape billows and erode their edges.
+float volumetricCloudDensity(vec3 planetPositionKm) {
+    const float planetRadiusKm = 6371.0;
+    float altitudeKm = length(planetPositionKm) - planetRadiusKm;
+    float layerHeight = (altitudeKm - 1.8) / 2.6;
+    if (layerHeight <= 0.0 || layerHeight >= 1.0) {
+        return 0.0;
+    }
+
+    vec3 localPosition = vec3(
+        planetPositionKm.x,
+        altitudeKm,
+        planetPositionKm.z
+    );
+    vec3 broadCoordinates = localPosition * vec3(0.22, 0.82, 0.22);
+    float billows = noise3(broadCoordinates + vec3(11.7, 3.1, 27.4));
+    float erosion = noise3(
+        broadCoordinates * 2.15 + vec3(4.2, 19.3, 8.6)
+    );
+
+    float cloudShape = smoothstep(
+        0.49, 0.69,
+        billows + (erosion - 0.5) * 0.22
+    );
+    float verticalShape =
+        smoothstep(0.015, 0.20, layerHeight) *
+        (1.0 - smoothstep(0.70, 1.0, layerHeight));
+
+    return cloudShape * verticalShape * 2.35;
+}
+
+// Intersect the view ray with a curved atmospheric shell and integrate
+// density front-to-back. The planet radius keeps the cloud deck at a
+// consistent real-world altitude and naturally hides it below the horizon.
+vec3 renderVolumetricClouds(vec3 direction, vec3 backgroundSky) {
+    const float planetRadiusKm = 6371.0;
+    const float cloudBaseKm = 1.8;
+    const float cloudTopKm = 4.4;
+    const int marchSteps = 10;
+
+    vec3 rayOrigin = vec3(0.0, planetRadiusKm + 0.00172, 0.0);
+    float originProjection = dot(rayOrigin, direction);
+
+    float outerRadius = planetRadiusKm + cloudTopKm;
+    float outerC = dot(rayOrigin, rayOrigin) - outerRadius * outerRadius;
+    float outerDiscriminant =
+        originProjection * originProjection - outerC;
+
+    if (outerDiscriminant <= 0.0) {
+        return backgroundSky;
+    }
+
+    float outerRoot = sqrt(outerDiscriminant);
+    float outerNear = -originProjection - outerRoot;
+    float outerFar = -originProjection + outerRoot;
+
+    float innerRadius = planetRadiusKm + cloudBaseKm;
+    float innerC = dot(rayOrigin, rayOrigin) - innerRadius * innerRadius;
+    float innerDiscriminant =
+        originProjection * originProjection - innerC;
+
+    float marchStart = innerDiscriminant >= 0.0
+        ? max(0.0, -originProjection + sqrt(innerDiscriminant))
+        : max(0.0, outerNear);
+    float marchEnd = outerFar;
+
+    if (marchEnd <= marchStart || marchEnd <= 0.0) {
+        return backgroundSky;
+    }
+
+    float stepLength = (marchEnd - marchStart) / float(marchSteps);
+    float transmittance = 1.0;
+    vec3 scatteredLight = vec3(0.0);
+    float sunForward = pow(
+        max(dot(direction, SUN_DIRECTION), 0.0), 7.0
+    );
+
+    for (int step = 0; step < marchSteps; ++step) {
+        float distanceAlongRay =
+            marchStart + (float(step) + 0.5) * stepLength;
+        vec3 samplePosition =
+            rayOrigin + direction * distanceAlongRay;
+
+        float density = volumetricCloudDensity(samplePosition);
+        if (density > 0.001) {
+            float sampleAlpha =
+                1.0 - exp(-density * stepLength * 0.72);
+
+            float altitudeKm =
+                length(samplePosition) - planetRadiusKm;
+            float cloudHeight = clamp(
+                (altitudeKm - cloudBaseKm) /
+                (cloudTopKm - cloudBaseKm), 0.0, 1.0
+            );
+
+            // Top-lit silver-white edges, blue-grey shadowed bases,
+            // warm forward scattering towards the Sun and soft powdering.
+            float lighting = clamp(
+                0.48 + cloudHeight * 0.34 + sunForward * 0.20,
+                0.0, 1.0
+            );
+            vec3 cloudColour = mix(
+                vec3(0.27, 0.34, 0.44),
+                vec3(0.94, 0.96, 0.98),
+                lighting
+            );
+            cloudColour += vec3(1.0, 0.69, 0.43) *
+                           sunForward * 0.055;
+            float powder = 1.0 - exp(-density * 1.8);
+            cloudColour *= 0.88 + 0.12 * powder;
+
+            scatteredLight +=
+                transmittance * sampleAlpha * cloudColour;
+            transmittance *= 1.0 - sampleAlpha;
+
+            if (transmittance < 0.025) {
+                break;
+            }
+        }
+    }
+
+    return backgroundSky * transmittance + scatteredLight;
+}
+
 vec3 fresnelSchlick(float c, vec3 F0) {
     return F0 + (1.0 - F0) * pow(clamp(1.0 - c, 0.0, 1.0), 5.0);
 }
@@ -108,10 +234,14 @@ vec3 atmosphericSky(vec3 direction) {
     float cosineSun = clamp(dot(direction, SUN_DIRECTION), -1.0, 1.0);
     float angularSun = acos(cosineSun);
 
-    float horizonAmount = pow(1.0-elevation, 4.5);
-    vec3 zenith = vec3(0.075, 0.22, 0.53);
-    vec3 horizon = vec3(0.56, 0.70, 0.83);
+    // Direction-based skybox atmosphere: a deep Rayleigh-blue zenith,
+    // a pale horizon and a subtle ozone band near the horizon.
+    float horizonAmount = pow(1.0-elevation, 3.65);
+    vec3 zenith = vec3(0.035, 0.105, 0.285);
+    vec3 horizon = vec3(0.57, 0.69, 0.79);
     vec3 sky = mix(zenith, horizon, horizonAmount);
+    float ozoneBand = exp(-pow((elevation-0.19)/0.115, 2.0));
+    sky += vec3(0.035, 0.055, 0.095) * ozoneBand;
 
     // Approximate atmospheric optical depth: blue wavelengths scatter more
     // strongly, while the long path through the horizon warms the sky.
@@ -129,19 +259,9 @@ vec3 atmosphericSky(vec3 direction) {
     float solarHaze = exp(-angularSun * 5.2) * (0.10 + 0.22*horizonAmount);
     sky += vec3(1.0, 0.53, 0.25) * solarHaze;
 
-    // Procedural high, broken tropical cloud layer. It is intentionally
-    // inexpensive and does not require textures or extra draw calls.
-    vec2 cloudUV = direction.xz / max(direction.y + 0.24, 0.28);
-    cloudUV *= 2.15;
-    float cloudNoise = cloudFbm(cloudUV);
-    float cloudBand = smoothstep(0.035, 0.18, elevation) *
-                      (1.0 - smoothstep(0.70, 0.92, elevation));
-    float cloudCoverage = smoothstep(0.59, 0.76, cloudNoise) * cloudBand;
-    float cloudFacing = clamp(dot(direction, SUN_DIRECTION)*0.5+0.5,0.0,1.0);
-    vec3 cloudShadow = vec3(0.43, 0.53, 0.68);
-    vec3 cloudLit = vec3(1.0, 0.94, 0.80);
-    vec3 cloudColor = mix(cloudShadow, cloudLit, pow(cloudFacing,0.7));
-    sky = mix(sky, cloudColor, cloudCoverage*0.46);
+    // Volumetric cumulus are ray-marched through a curved cloud shell
+    // at real-world low/mid cloud altitudes instead of painted on the dome.
+    sky = renderVolumetricClouds(direction, sky);
 
     // The Sun is part of the sky itself, not a nearby sphere inside the
     // atmosphere dome. Its angular size matches the real solar disc (~0.53 deg).
@@ -186,7 +306,7 @@ vec3 atmosphericSky(vec3 direction) {
                                   sin(radialAngle*7.0)*1.8)), 13.0);
     float rayEnvelope = exp(-angularSun*2.5) *
                         (1.0-smoothstep(0.025,0.34,angularSun));
-    float sunRays = rayPattern * rayEnvelope * (0.035 + 0.10*cloudBand);
+    float sunRays = rayPattern * rayEnvelope * (0.035 + 0.10*(1.0-elevation));
     sky += vec3(1.0,0.78,0.49) * sunRays;
 
     float innerGlow = exp(-angularSun*28.0);
