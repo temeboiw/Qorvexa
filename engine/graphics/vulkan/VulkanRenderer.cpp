@@ -1122,12 +1122,12 @@ struct VulkanRenderer::Impl {
                                 const std::array<float,3>& color_a,
                                 const std::array<float,3>& color_b,
                                 const std::array<float,3>& color_d) {
-            const auto base = static_cast<std::uint16_t>(vertices.size());
+            const auto base = static_cast<std::uint32_t>(vertices.size());
             vertices.push_back({{a[0],a[1],a[2]},{color_a[0],color_a[1],color_a[2]}});
             vertices.push_back({{b[0],b[1],b[2]},{color_b[0],color_b[1],color_b[2]}});
             vertices.push_back({{d[0],d[1],d[2]},{color_d[0],color_d[1],color_d[2]}});
-            indices.insert(indices.end(), {base,static_cast<std::uint16_t>(base+1),
-                                           static_cast<std::uint16_t>(base+2)});
+            indices.insert(indices.end(), {base,static_cast<std::uint32_t>(base+1),
+                                           static_cast<std::uint32_t>(base+2)});
         };
         auto add_quad = [&](const std::array<float,3>& a,
                             const std::array<float,3>& b,
@@ -1304,7 +1304,7 @@ struct VulkanRenderer::Impl {
             const float trunk_height=5.1f*scale;
             const float lean_x=0.10f*scale*std::sin(phase);
             const float lean_z=0.10f*scale*std::cos(phase);
-            const auto trunk_base=static_cast<std::uint16_t>(vertices.size());
+            const auto trunk_base=static_cast<std::uint32_t>(vertices.size());
             for(int step=0;step<=trunk_steps;++step) {
                 const float t=static_cast<float>(step)/trunk_steps;
                 const float radius=(0.19f*(1.0f-t)+0.085f*t)*scale;
@@ -1322,10 +1322,10 @@ struct VulkanRenderer::Impl {
             }
             for(int step=0;step<trunk_steps;++step) {
                 for(int side=0;side<trunk_sides;++side) {
-                    const auto a=static_cast<std::uint16_t>(trunk_base+step*trunk_sides+side);
-                    const auto b=static_cast<std::uint16_t>(trunk_base+step*trunk_sides+(side+1)%trunk_sides);
-                    const auto d=static_cast<std::uint16_t>(trunk_base+(step+1)*trunk_sides+(side+1)%trunk_sides);
-                    const auto e=static_cast<std::uint16_t>(trunk_base+(step+1)*trunk_sides+side);
+                    const auto a=static_cast<std::uint32_t>(trunk_base+step*trunk_sides+side);
+                    const auto b=static_cast<std::uint32_t>(trunk_base+step*trunk_sides+(side+1)%trunk_sides);
+                    const auto d=static_cast<std::uint32_t>(trunk_base+(step+1)*trunk_sides+(side+1)%trunk_sides);
+                    const auto e=static_cast<std::uint32_t>(trunk_base+(step+1)*trunk_sides+side);
                     indices.insert(indices.end(),{a,b,d,a,d,e});
                 }
             }
@@ -1392,7 +1392,7 @@ struct VulkanRenderer::Impl {
                 const float cz=crown_z+std::sin(nut_angle)*0.20f*scale;
                 constexpr int nut_rings=6;
                 constexpr int nut_sides=9;
-                const auto nut_base=static_cast<std::uint16_t>(vertices.size());
+                const auto nut_base=static_cast<std::uint32_t>(vertices.size());
                 for(int ring=0;ring<=nut_rings;++ring) {
                     const float latitude=-1.5707963f+3.14159265f*ring/nut_rings;
                     for(int side=0;side<nut_sides;++side) {
@@ -1408,10 +1408,10 @@ struct VulkanRenderer::Impl {
                 }
                 for(int ring=0;ring<nut_rings;++ring) {
                     for(int side=0;side<nut_sides;++side) {
-                        const auto a=static_cast<std::uint16_t>(nut_base+ring*nut_sides+side);
-                        const auto b=static_cast<std::uint16_t>(nut_base+ring*nut_sides+(side+1)%nut_sides);
-                        const auto d=static_cast<std::uint16_t>(nut_base+(ring+1)*nut_sides+(side+1)%nut_sides);
-                        const auto e=static_cast<std::uint16_t>(nut_base+(ring+1)*nut_sides+side);
+                        const auto a=static_cast<std::uint32_t>(nut_base+ring*nut_sides+side);
+                        const auto b=static_cast<std::uint32_t>(nut_base+ring*nut_sides+(side+1)%nut_sides);
+                        const auto d=static_cast<std::uint32_t>(nut_base+(ring+1)*nut_sides+(side+1)%nut_sides);
+                        const auto e=static_cast<std::uint32_t>(nut_base+(ring+1)*nut_sides+side);
                         indices.insert(indices.end(),{a,b,d,a,d,e});
                     }
                 }
@@ -1454,7 +1454,7 @@ struct VulkanRenderer::Impl {
         // colors transition from a light horizon to a deeper zenith blue.
         constexpr int sky_rings = 24;
         constexpr int sky_segments = 96;
-        const auto sky_base = static_cast<std::uint16_t>(vertices.size());
+        const auto sky_base = static_cast<std::uint32_t>(vertices.size());
         for (int ring=0; ring<=sky_rings; ++ring) {
             const float elevation = (1.57079632679f * ring) / sky_rings;
             const float radial = std::cos(elevation);
@@ -1474,10 +1474,10 @@ struct VulkanRenderer::Impl {
         }
         for(int ring=0;ring<sky_rings;++ring) {
             for(int segment=0;segment<sky_segments;++segment) {
-                const auto a=static_cast<std::uint16_t>(sky_base+ring*(sky_segments+1)+segment);
-                const auto b=static_cast<std::uint16_t>(a+1);
-                const auto e=static_cast<std::uint16_t>(a+sky_segments+1);
-                const auto d=static_cast<std::uint16_t>(e+1);
+                const auto a=static_cast<std::uint32_t>(sky_base+ring*(sky_segments+1)+segment);
+                const auto b=static_cast<std::uint32_t>(a+1);
+                const auto e=static_cast<std::uint32_t>(a+sky_segments+1);
+                const auto d=static_cast<std::uint32_t>(e+1);
                 indices.insert(indices.end(),{a,b,d,a,d,e});
             }
         }
@@ -1494,7 +1494,7 @@ struct VulkanRenderer::Impl {
                                   const std::array<float, 3>& color,
                                   std::uint32_t& first, std::uint32_t& count) {
             first = static_cast<std::uint32_t>(indices.size());
-            const auto base = static_cast<std::uint16_t>(vertices.size());
+            const auto base = static_cast<std::uint32_t>(vertices.size());
             vertices.push_back({{center_x, center_y, 0.0f}, {color[0],color[1],color[2]}});
             constexpr int segments = 32;
             for (int segment = 0; segment <= segments; ++segment) {
@@ -1505,8 +1505,8 @@ struct VulkanRenderer::Impl {
             }
             for (int segment = 0; segment < segments; ++segment) {
                 indices.push_back(base);
-                indices.push_back(static_cast<std::uint16_t>(base+segment+1));
-                indices.push_back(static_cast<std::uint16_t>(base+segment+2));
+                indices.push_back(static_cast<std::uint32_t>(base+segment+1));
+                indices.push_back(static_cast<std::uint32_t>(base+segment+2));
             }
             count = static_cast<std::uint32_t>(indices.size()) - first;
         };
@@ -1517,14 +1517,14 @@ struct VulkanRenderer::Impl {
 
         std::vector<std::array<float, 3>> normal_accum(vertices.size(), {0.0f, 0.0f, 0.0f});
         for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
-            const std::uint16_t ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
+            const std::uint32_t ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
             const auto& a = vertices[ia].position;
             const auto& b = vertices[ib].position;
             const auto& c = vertices[ic].position;
             const std::array<float, 3> ab{b[0]-a[0], b[1]-a[1], b[2]-a[2]};
             const std::array<float, 3> ac{c[0]-a[0], c[1]-a[1], c[2]-a[2]};
             const auto n = Cross3(ab, ac);
-            for (std::uint16_t index : {ia, ib, ic}) {
+            for (std::uint32_t index : {ia, ib, ic}) {
                 normal_accum[index][0] += n[0];
                 normal_accum[index][1] += n[1];
                 normal_accum[index][2] += n[2];
@@ -1765,7 +1765,7 @@ struct VulkanRenderer::Impl {
                 vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 vertices.data(), vertex_buffer, vertex_memory, &vertex_mapped) ||
             !CreateBuffer(
-                indices.size() * sizeof(std::uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                indices.size() * sizeof(std::uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                 indices.data(), index_buffer, index_memory) ||
             !CreateCommands() ||
             !CreateSynchronization()) {
@@ -1964,7 +1964,9 @@ struct VulkanRenderer::Impl {
 
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
         elapsed_time += dt;
-        // Palm deformation is evaluated coherently in the vertex shader.\n        // Avoid the old per-triangle spring network, which could pull duplicated\n        // leaflet vertices apart and create visible tearing.
+        // Palm deformation is evaluated coherently in the vertex shader.
+        // Avoid the old per-triangle spring network, which could pull duplicated
+        // leaflet vertices apart and create visible tearing.
         rotation += dt * 0.9f;
 
         camera_yaw += window.ConsumeMouseDeltaX() * camera_config.look_sensitivity;
@@ -1999,7 +2001,7 @@ struct VulkanRenderer::Impl {
         const float radial_distance = std::sqrt(
             camera_position[0]*camera_position[0] +
             camera_position[2]*camera_position[2]);
-                constexpr float island_edge = 62000.0f;
+        constexpr float island_edge = 62000.0f;
         const bool over_island = radial_distance < island_edge;
         const float terrain_height = over_island
             ? 12.0f + 24.0f * std::sin(camera_position[0] * 0.000115f + 0.4f) *
@@ -2062,7 +2064,7 @@ struct VulkanRenderer::Impl {
 
         const VkDeviceSize offset = 0;
         vkCmdBindVertexBuffers(command, 0, 1, &vertex_buffer, &offset);
-        vkCmdBindIndexBuffer(command, index_buffer, 0, VK_INDEX_TYPE_UINT16);
+        vkCmdBindIndexBuffer(command, index_buffer, 0, VK_INDEX_TYPE_UINT32);
         const Mat4 grid_transform = Multiply(projection, view);
         const PushConstants grid_push{
             grid_transform,
@@ -2089,6 +2091,8 @@ struct VulkanRenderer::Impl {
                              chunk.first_index[lod],0,0);
             ++visible_terrain_chunks;
         }
+        // The ocean quad precedes the terrain sectors in the index buffer.
+        vkCmdDrawIndexed(command,6,1,world_first_index,0,0);
         const std::uint32_t remaining_first=terrain_end_index;
         const std::uint32_t world_end=world_first_index+world_index_count;
         if(world_end>remaining_first) {
