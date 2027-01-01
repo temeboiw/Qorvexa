@@ -12,7 +12,7 @@ Qorvexa is a code-driven, cross-platform game engine written in C++23.
 
 - Vulkan is the first native graphics backend.
 - WebGPU is planned as an additional backend.
-- The current Vulkan demo renders a depth-tested, continuously rotating rainbow cube.
+- The current Linux Vulkan demo renders a procedural tropical island, palm trees, a sky dome, a spherical sun, a first-person camera and a rotating rainbow cube using a procedural PBR lighting foundation.
 
 ## Scripting
 
