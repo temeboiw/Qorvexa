@@ -2009,20 +2009,20 @@ struct VulkanRenderer::Impl {
             char command[128]{};
             const ssize_t count = read(teleport_pipe_fd, command, sizeof(command) - 1);
             if (count > 0) {
-                command[count] = '\\0';
+                command[count] = '\0';
                 char* value_start = command;
-                while (*value_start == ' ' || *value_start == '\\t') ++value_start;
+                while (*value_start == ' ' || *value_start == '\t') ++value_start;
                 if (std::strncmp(value_start, "teleport", 8) == 0) {
                     value_start += 8;
-                    while (*value_start == ' ' || *value_start == '\\t') ++value_start;
+                    while (*value_start == ' ' || *value_start == '\t') ++value_start;
                 }
                 char* value_end = nullptr;
                 const float value = std::strtof(value_start, &value_end);
                 if (value_end != value_start && std::isfinite(value)) {
-                    while (*value_end == ' ' || *value_end == '\\t') ++value_end;
+                    while (*value_end == ' ' || *value_end == '\t') ++value_end;
                     float altitude_metres = value;
                     if (std::strncmp(value_end, "km", 2) == 0) altitude_metres *= 1000.0f;
-                    else if (*value_end == 'm' || *value_end == '\\0' || *value_end == '\\n' || *value_end == '\\r') {}
+                    else if (*value_end == 'm' || *value_end == '\0' || *value_end == '\n' || *value_end == '\r') {}
                     else altitude_metres = std::numeric_limits<float>::quiet_NaN();
                     if (std::isfinite(altitude_metres)) {
                         altitude_metres = std::clamp(altitude_metres, -1000.0f, 100000.0f);
