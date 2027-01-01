@@ -148,3 +148,28 @@ The initial demo FOV is 75 degrees, configured in `game/main.cpp`.
 The X11 backend receives touch input through pointer/button events. This is
 single-pointer touch input; simultaneous multi-touch and drawn joystick artwork
 are not yet implemented.
+
+
+## Graphics V3 — Camera controls
+
+The Vulkan demo includes a configurable first-person camera and an on-screen
+movement joystick. The joystick is rendered as a screen-space HUD element and
+does not move with the 3D world.
+
+Camera configuration is available through `CameraConfig`:
+- `field_of_view_degrees`: perspective FOV, clamped to 30–110 degrees.
+- `movement_speed`: horizontal movement speed in world units per second.
+- `look_sensitivity`: mouse/touch-look sensitivity.
+- `pitch_limit_degrees`: vertical look limit, clamped to 30–89 degrees.
+- `invert_y`: invert vertical look.
+
+Controls:
+- Drag the visible joystick on the lower-left to move.
+- Drag on the right half of the window to look.
+- WASD remains available on desktop keyboards.
+- Space and X move vertically for camera testing.
+
+No jump, crouch, sprint, interaction, or other gameplay action buttons are
+included in this camera milestone. The current X11 core pointer input path
+handles one active pointer at a time; simultaneous two-finger touch is a
+separate input-system upgrade.
