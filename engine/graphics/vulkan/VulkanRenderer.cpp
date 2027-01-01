@@ -3316,12 +3316,11 @@ struct VulkanRenderer::Impl {
                 largest_local_heap=std::max<std::uint64_t>(largest_local_heap,
                     memory_properties.memoryHeaps[heap].size);
         }
-        // The current four-city world needs more than the old 320 MiB
-        // ceiling. Reserve at most 40% of the reported device-local heap,
-        // capped at 384 MiB, so the geometry guard reflects this mobile GPU
-        // rather than rejecting a world that fits the available heap.
+        // Keep the world allocation below 40% of the reported device-local
+        // heap, with a 416 MiB ceiling. The previous 384 MiB ceiling rejected
+        // the current 390 MiB world even when the reported heap had room.
         world_memory_budget=largest_local_heap>0
-            ? std::min<std::uint64_t>(384ull*1024ull*1024ull,
+            ? std::min<std::uint64_t>(416ull*1024ull*1024ull,
                 std::max<std::uint64_t>(32ull*1024ull*1024ull,
                     (largest_local_heap/5ull)*2ull))
             : 160ull*1024ull*1024ull;
