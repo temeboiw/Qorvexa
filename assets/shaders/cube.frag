@@ -192,7 +192,7 @@ vec3 renderVolumetricClouds(
     // Use more samples for shallow rays, whose curved-shell path is longer.
     // Overhead views stay cheaper; horizon clouds retain enough depth samples.
     int marchSteps = int(clamp(
-        ceil((marchEnd - marchStart) / 0.65), 24.0, 64.0
+        ceil((marchEnd - marchStart) / 0.85), 20.0, 40.0
     ));
     float stepLength = (marchEnd - marchStart) / float(marchSteps);
     float transmittance = 1.0;
