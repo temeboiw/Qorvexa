@@ -136,3 +136,15 @@ Controls:
 - **Q / Escape** — quit
 
 The initial demo FOV is 75 degrees, configured in `game/main.cpp`.
+
+
+### Touch controls (Termux:X11)
+
+- Drag on the **left half** of the game window to move (virtual joystick).
+- Drag on the **right half** to look around.
+- Release your finger to stop movement.
+- Desktop WASD and mouse input remain available.
+
+The X11 backend receives touch input through pointer/button events. This is
+single-pointer touch input; simultaneous multi-touch and drawn joystick artwork
+are not yet implemented.
