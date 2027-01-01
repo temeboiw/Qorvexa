@@ -545,3 +545,16 @@ GPU texture residency or visible textured materials.
 - City chunk bounds and occlusion proxies were reduced to match the new building scale.
 - The downtown spawn plaza remains clear. The city is intended to read as a normal
   coastal city with a modest skyline, not a giant sci-fi megacity.
+
+
+## Organic city layout and river crossings
+
+- Replaced the rigid perpendicular street grid with sampled cubic-Bezier avenues:
+  a sweeping main boulevard, a crossing avenue and a curved outer connector.
+- Downtown has a curved approach road leading from the centre to the central river bridge.
+- Three shallow-arched road bridges cross the river, with low parapets on both sides.
+- Building heights are reduced again: most neighbourhood structures are about 5.5-14.5 m,
+  downtown buildings about 12-27 m, and secondary centres remain lower.
+- Building footprints are narrower, with subtle per-lot offsets and small orientation
+  variations to break the perfect rows.
+- Far-distance city LOD now retains mid-rise buildings at the reduced height scale.
