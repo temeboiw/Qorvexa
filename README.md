@@ -193,3 +193,17 @@ Camera controls remain movement and look only. No jump, sprint, crouch, or
 gameplay action buttons have been added. The palm geometry is procedural and
 currently uses stylized vertex-color shading; normal-mapped bark, physically
 based materials, animated fronds, and wind simulation remain future work.
+
+
+## Graphics V5 — Tropical sky and sun
+
+- Large procedural sky hemisphere with a vertex-color gradient from a lighter
+  horizon to a deeper blue zenith.
+- Spherical sun geometry with a warm graduated surface.
+- Clear color updated to a daytime sky tone.
+- The sun and sky are part of the world mesh and use the existing perspective
+  camera.
+
+This milestone establishes the daytime sky. Physically based atmospheric
+scattering, HDR bloom, volumetric sun rays, directional shadow maps, and
+time-of-day movement are not implemented yet.
