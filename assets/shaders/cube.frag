@@ -375,7 +375,6 @@ vec3 atmosphericSky(vec3 direction) {
 
     // Volumetric cumulus are ray-marched through a curved cloud shell
     // at real-world low/mid cloud altitudes instead of painted on the dome.
-    sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
 
     // Astronomical solar scale. The local world is measured in metres,
     // while these constants preserve the real Sun/Earth system in kilometres.
@@ -413,6 +412,10 @@ vec3 atmosphericSky(vec3 direction) {
                             (1.0 - spaceBlend);
     sky += vec3(1.0, 0.72, 0.43) * atmosphericGlow * 0.075;
     sky += solarRadiance * solarDisc;
+
+    // Clouds are integrated in front of the Sun, so dense cloud volume can
+    // naturally obscure the solar disc instead of being painted behind it.
+    sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
 
     return sky;
 }
