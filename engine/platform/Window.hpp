@@ -27,6 +27,8 @@ public:
     [[nodiscard]] bool IsKeyDown(char key) const noexcept;
     [[nodiscard]] float ConsumeMouseDeltaX() noexcept;
     [[nodiscard]] float ConsumeMouseDeltaY() noexcept;
+    [[nodiscard]] float GetTouchMoveX() const noexcept;
+    [[nodiscard]] float GetTouchMoveY() const noexcept;
 
     [[nodiscard]] bool IsOpen() const noexcept;
     [[nodiscard]] std::uint32_t GetWidth() const noexcept;
