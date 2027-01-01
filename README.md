@@ -432,3 +432,11 @@ This is a procedural planetary-scale game world, not a full astronomical simulat
 - Reduced orbital shader noise evaluations substantially: shared coastline perturbation, dot-product continent boundaries, and a two-sample global cloud field replace repeated per-continent and multi-warp calculations.
 - Kept the local volumetric cloud deck separate from the orbital cloud layer.
 - This is a shader workload reduction, not a measured FPS guarantee; performance still needs to be checked on the target Mali-G68 device.
+
+
+## Graphics V18 — Earth orbital appearance
+
+- Reduced global cloud opacity and adjusted coverage thresholds so oceans and continents remain clearly visible instead of blending into a white sphere.
+- Added a day/night terminator, restrained procedural night-side settlement lights, directional ocean glint, and a thinner blue atmospheric limb.
+- Cloud tops now have stronger blue-grey shadow variation and sunlight-dependent brightness.
+- The global Earth remains a procedural game-world representation, not a satellite-textured or scientifically validated Earth model.
