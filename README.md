@@ -608,13 +608,14 @@ garage layout.
 
 Sidewalk strips and curb edges follow the curved road samples on both sides.
 Junctions receive zebra-crossing markings. Streetlight poles and overhead
-fixtures are placed at intervals along the sidewalks. Selected intersections
-receive traffic-signal poles with red, amber and green aspects.
+fixtures are placed at intervals along the sidewalks; their lamp faces use
+emissive materials. Selected intersections receive traffic-signal poles with
+red, amber and green aspects. The signal shader runs an 18-second cycle
+(green 8 s, amber 2 s, red 8 s), with opposing approaches offset by 10 s.
 
-This is still a procedural visual and navigation foundation: the streetlights
-and traffic-signal aspects are static geometry, not dynamic light sources or a
-timed signal controller. There are no cars or NPC traffic agents yet. Lane
-turn-connection graphs, signal phases, pedestrian navigation, vehicle
-collision handling and pathfinding remain future systems. The road and house
-geometry has not been compiled or visually validated on the target Mali GPU
-in this commit.
+This is still a procedural visual and navigation foundation: streetlight
+fixtures do not yet cast local point-light illumination or dynamic shadows.
+There are no cars or NPC traffic agents yet. Lane turn-connection graphs,
+pedestrian navigation, vehicle collision handling and pathfinding remain
+future systems. The road and house geometry has not been compiled or visually
+validated on the target Mali GPU in this commit.
