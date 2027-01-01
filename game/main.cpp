@@ -44,9 +44,12 @@ int main()
         return 1;
     }
 
-    Qorvexa::Logger::Info("Vulkan rainbow cube demo started.");
-    Qorvexa::Logger::Info("Frame rate limit: 60 FPS.");
-    Qorvexa::Logger::Info("Close the window or press Q / Escape to shut down.");
+    renderer.SetFieldOfView(75.0f);
+    window.SetMouseCapture(true);
+    Qorvexa::Logger::Info("3D camera and grid platform demo started.");
+    Qorvexa::Logger::Info("Controls: WASD move, mouse look, Space up, X down.");
+    Qorvexa::Logger::Info("Camera FOV: 75 degrees (configurable in game/main.cpp).");
+    Qorvexa::Logger::Info("Frame rate limit: 60 FPS. Press Q / Escape to quit.");
 
     while (engine.GetState() == Qorvexa::EngineState::Running &&
            window.IsOpen()) {
