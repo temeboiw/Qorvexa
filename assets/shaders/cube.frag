@@ -1,5 +1,10 @@
 #version 450
 
+layout(push_constant) uniform PushConstants {
+    mat4 transform;
+    vec4 cameraTime;
+} pushData;
+
 layout(location=0) in vec3 albedo;
 layout(location=1) in vec3 worldPosition;
 layout(location=2) in vec3 worldNormal;
@@ -67,7 +72,7 @@ float cloudFbm(vec2 p) {
 // Cloud coordinates are kilometres in a local planet-centred frame.
 // The layer represents low/mid-level cumulus, with a 1.8 km base and
 // a 4.4 km top. Two 3D noise scales shape billows and erode their edges.
-float volumetricCloudDensity(vec3 planetPositionKm) {
+float volumetricCloudDensity(vec3 planetPositionKm, float time) {
     const float planetRadiusKm = 6371.0;
     float altitudeKm = length(planetPositionKm) - planetRadiusKm;
     float layerHeight = (altitudeKm - 1.8) / 2.6;
@@ -75,10 +80,12 @@ float volumetricCloudDensity(vec3 planetPositionKm) {
         return 0.0;
     }
 
+    // Low/mid-level clouds advect with a steady 24 km/h prevailing wind.
+    // The drift is applied in 3D density space, not to a flat screen texture.
     vec3 localPosition = vec3(
-        planetPositionKm.x,
+        planetPositionKm.x - time * 0.0062,
         altitudeKm,
-        planetPositionKm.z
+        planetPositionKm.z + time * 0.0031
     );
     vec3 broadCoordinates = localPosition * vec3(0.22, 0.82, 0.22);
     float billows = noise3(broadCoordinates + vec3(11.7, 3.1, 27.4));
@@ -100,7 +107,9 @@ float volumetricCloudDensity(vec3 planetPositionKm) {
 // Intersect the view ray with a curved atmospheric shell and integrate
 // density front-to-back. The planet radius keeps the cloud deck at a
 // consistent real-world altitude and naturally hides it below the horizon.
-vec3 renderVolumetricClouds(vec3 direction, vec3 backgroundSky) {
+vec3 renderVolumetricClouds(
+    vec3 direction, vec3 backgroundSky, float time
+) {
     const float planetRadiusKm = 6371.0;
     const float cloudBaseKm = 1.8;
     const float cloudTopKm = 4.4;
@@ -152,7 +161,7 @@ vec3 renderVolumetricClouds(vec3 direction, vec3 backgroundSky) {
         vec3 samplePosition =
             rayOrigin + direction * distanceAlongRay;
 
-        float density = volumetricCloudDensity(samplePosition);
+        float density = volumetricCloudDensity(samplePosition, time);
         if (density > 0.001) {
             float sampleAlpha =
                 1.0 - exp(-density * stepLength * 0.72);
@@ -264,7 +273,7 @@ vec3 atmosphericSky(vec3 direction) {
 
     // Volumetric cumulus are ray-marched through a curved cloud shell
     // at real-world low/mid cloud altitudes instead of painted on the dome.
-    sky = renderVolumetricClouds(direction, sky);
+    sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
 
     // The Sun is part of the sky itself, not a nearby sphere inside the
     // atmosphere dome. Its angular size matches the real solar disc (~0.53 deg).
@@ -337,7 +346,7 @@ void main() {
     }
 
     vec3 N = normalize(worldNormal);
-    vec3 V = normalize(vec3(0.0,1.72,10.0)-worldPosition);
+    vec3 V = normalize(pushData.cameraTime.xyz-worldPosition);
     vec3 L = SUN_DIRECTION;
     vec3 H = normalize(V+L);
 
@@ -362,17 +371,18 @@ void main() {
     vec3 ambient = base*vec3(0.22,0.34,0.48)*skyFill;
 
     float distanceToCamera =
-        length(worldPosition-vec3(0.0,1.72,10.0));
+        length(worldPosition-pushData.cameraTime.xyz);
     float haze = 1.0-exp(-distanceToCamera*0.0065);
     haze = clamp(haze,0.0,0.62);
-    float viewElevation = normalize(worldPosition-vec3(0.0,1.72,10.0)).y;
+    float viewElevation =
+        normalize(worldPosition-pushData.cameraTime.xyz).y;
     vec3 fogColor = mix(
         vec3(0.59,0.72,0.82),
         vec3(0.31,0.49,0.75),
         smoothstep(0.02,0.75,viewElevation)
     );
     float sunFog = pow(max(dot(
-        normalize(worldPosition-vec3(0.0,1.72,10.0)),
+        normalize(worldPosition-pushData.cameraTime.xyz),
         SUN_DIRECTION),0.0),8.0);
     fogColor += vec3(1.0,0.55,0.28)*sunFog*0.12;
 
