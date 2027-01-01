@@ -303,6 +303,46 @@ float miePhase(float cosineAngle) {
     return (1.0-g2) / (4.0*PI*denominator);
 }
 
+// Procedural deep-space background. Stars are generated on a spherical
+// direction map, so they remain fixed in the sky as the camera rotates.
+vec3 deepSpaceSky(vec3 direction) {
+    vec3 d = normalize(direction);
+    vec2 uv = vec2(atan(d.z, d.x) / (2.0 * PI) + 0.5,
+                   asin(clamp(d.y, -1.0, 1.0)) / PI + 0.5);
+    vec2 starGrid = uv * vec2(1900.0, 950.0);
+    vec2 cell = floor(starGrid);
+    vec2 local = fract(starGrid) - 0.5;
+    float seed = hash21(cell);
+    float starRadius = mix(0.055, 0.19, hash21(cell + 17.3));
+    float starDisc = 1.0 - smoothstep(starRadius * 0.45,
+                                      starRadius,
+                                      length(local));
+    float starExists = step(0.9968, seed);
+    float brightness = mix(0.35, 2.8, pow(hash21(cell + 41.7), 3.0));
+    vec3 starTint = mix(vec3(0.62, 0.73, 1.0),
+                        vec3(1.0, 0.86, 0.68),
+                        hash21(cell + 83.1));
+    vec3 stars = starTint * starDisc * starExists * brightness;
+
+    // A broad, tilted galactic plane with layered dust and nebula structure.
+    vec3 galaxyAxis = normalize(vec3(0.34, 0.82, -0.46));
+    float galacticLatitude = abs(dot(d, galaxyAxis));
+    float band = exp(-galacticLatitude * 10.5);
+    float longitude = atan(d.z, d.x);
+    float dust = noise2(vec2(longitude * 5.2, galacticLatitude * 34.0));
+    float clouds = noise2(vec2(longitude * 13.0 + 4.7,
+                               galacticLatitude * 72.0 + 2.1));
+    float nebula = band * smoothstep(0.28, 0.78, dust * 0.72 + clouds * 0.28);
+    vec3 milkyWay = vec3(0.075, 0.085, 0.15) * nebula +
+                    vec3(0.035, 0.045, 0.09) * band * dust;
+
+    // A small number of brighter stars receive a restrained diffraction glow.
+    float brightStar = starDisc * starExists *
+                       smoothstep(0.82, 0.98, hash21(cell + 9.4));
+    vec3 glow = starTint * brightStar * 0.45;
+    return milkyWay + stars + glow;
+}
+
 vec3 atmosphericSky(vec3 direction) {
     float elevation = clamp(direction.y, 0.0, 1.0);
     float cosineSun = clamp(dot(direction, SUN_DIRECTION), -1.0, 1.0);
@@ -386,6 +426,15 @@ vec3 atmosphericSky(vec3 direction) {
     float innerGlow = exp(-angularSun*28.0);
     float outerGlow = exp(-angularSun*5.0);
     sky += vec3(1.0,0.72,0.40) * (innerGlow*0.12 + outerGlow*0.045);
+
+    // Atmospheric scattering fades with altitude. By the Karman-line
+    // region the sky is black and stars and the Milky Way become visible.
+    float altitudeMetres = max(pushData.cameraTime.y, 0.0);
+    float spaceBlend = smoothstep(12000.0, 85000.0, altitudeMetres);
+    vec3 space = deepSpaceSky(direction);
+    float aboveHorizon = smoothstep(-0.035, 0.12, direction.y);
+    space *= aboveHorizon;
+    sky = mix(sky, space, spaceBlend);
 
     return sky;
 }
