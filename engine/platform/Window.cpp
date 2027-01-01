@@ -15,6 +15,7 @@
 #include <X11/keysym.h>
 #include <X11/cursorfont.h>
 #include <array>
+#include <utility>
 #else
 #error "Qorvexa Window currently supports Windows and Linux desktop builds. Android native window support is planned."
 #endif
