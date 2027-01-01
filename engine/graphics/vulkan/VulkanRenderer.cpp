@@ -127,7 +127,7 @@ Mat4 RotationY(float angle)
 Mat4 Perspective(float aspect, float fov_degrees)
 {
     constexpr float near_plane = 0.1f;
-    constexpr float far_plane = 12000.0f;
+    constexpr float far_plane = 20000.0f;
     constexpr float pi = 3.14159265359f;
     const float fov = std::clamp(fov_degrees, 30.0f, 110.0f) * pi / 180.0f;
     const float scale = 1.0f / std::tan(fov * 0.5f);
@@ -255,6 +255,13 @@ struct VulkanRenderer::Impl {
         std::uint32_t proxy_instance = 0;
     };
 
+    struct StaticWorldChunkDraw {
+        std::array<float,3> center{};
+        float radius = 0.0f;
+        std::uint32_t first_index = 0;
+        std::uint32_t index_count = 0;
+    };
+
     struct WindNode {
         std::array<float, 3> position{};
         std::array<float, 3> velocity{};
@@ -315,7 +322,10 @@ struct VulkanRenderer::Impl {
     void* vertex_mapped = nullptr;
     std::vector<Vertex> rest_vertices;
     std::vector<TerrainDraw> terrain_draws;
+    std::vector<StaticWorldChunkDraw> static_world_chunks;
     std::uint32_t terrain_end_index = 0;
+    std::uint32_t sky_first_index = 0;
+    std::uint32_t sky_index_count = 0;
     std::vector<WindNode> wind_nodes;
     std::vector<WindSpring> wind_springs;
     std::vector<std::uint32_t> vertex_wind_node;
@@ -341,9 +351,10 @@ struct VulkanRenderer::Impl {
     VkFence in_flight = VK_NULL_HANDLE;
 
     float field_of_view = 75.0f;
-    std::array<float, 3> camera_position{0.0f, 14.0f, 10.0f};
+    // Downtown plaza is the starting point; the central 3x3 lots are empty.
+    std::array<float, 3> camera_position{0.0f, 20.22f, 0.0f};
     float camera_yaw = 0.0f;
-    float camera_pitch = -0.22f;
+    float camera_pitch = -0.08f;
     float vertical_velocity = 0.0f;
     bool flight_mode = true;
     bool flight_toggle_was_down = false;
@@ -1413,20 +1424,26 @@ struct VulkanRenderer::Impl {
             const int half=city.blocks/2;
             const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
             const std::array<float,3> asphalt{0.075f,0.082f,0.088f};
-            // Roads remain a compact static mesh; building lots stream/cull independently.
+            // Short road sections make city streets independently frustum-cullable.
             for(int road=-half;road<half;++road) {
                 const float roadX=city.x+(road+0.5f)*city.spacing;
                 const float roadZ=city.z+(road+0.5f)*city.spacing;
-                const float roadYx=terrain_height(roadX,city.z)+0.65f;
-                const float roadYz=terrain_height(city.x,roadZ)+0.65f;
-                add_quad({roadX-14.0f,roadYx,city.z-cityHalf},
-                         {roadX+14.0f,roadYx,city.z-cityHalf},
-                         {roadX+14.0f,roadYx,city.z+cityHalf},
-                         {roadX-14.0f,roadYx,city.z+cityHalf},asphalt);
-                add_quad({city.x-cityHalf,roadYz,roadZ-14.0f},
-                         {city.x+cityHalf,roadYz,roadZ-14.0f},
-                         {city.x+cityHalf,roadYz,roadZ+14.0f},
-                         {city.x-cityHalf,roadYz,roadZ+14.0f},asphalt);
+                constexpr float road_segment=100.0f;
+                for(float along=-cityHalf;along<cityHalf;along+=road_segment) {
+                    const float end=std::min(along+road_segment,cityHalf);
+                    const float yx0=terrain_height(roadX,city.z+along)+0.65f;
+                    const float yx1=terrain_height(roadX,city.z+end)+0.65f;
+                    add_quad({roadX-14.0f,yx0,city.z+along},
+                             {roadX+14.0f,yx0,city.z+along},
+                             {roadX+14.0f,yx1,city.z+end},
+                             {roadX-14.0f,yx1,city.z+end},asphalt);
+                    const float yz0=terrain_height(city.x+along,roadZ)+0.65f;
+                    const float yz1=terrain_height(city.x+end,roadZ)+0.65f;
+                    add_quad({city.x+along,yz0,roadZ-14.0f},
+                             {city.x+end,yz1,roadZ-14.0f},
+                             {city.x+end,yz1,roadZ+14.0f},
+                             {city.x+along,yz0,roadZ+14.0f},asphalt);
+                }
             }
 
             constexpr int chunk_lots=4;
@@ -1669,6 +1686,7 @@ struct VulkanRenderer::Impl {
                                     {color[0],color[1],color[2]}});
             }
         }
+        sky_first_index = static_cast<std::uint32_t>(indices.size());
         for(int ring=0;ring<sky_rings;++ring) {
             for(int segment=0;segment<sky_segments;++segment) {
                 const auto a=static_cast<std::uint32_t>(sky_base+ring*(sky_segments+1)+segment);
@@ -1678,6 +1696,64 @@ struct VulkanRenderer::Impl {
                 indices.insert(indices.end(),{a,b,d,a,d,e});
             }
         }
+        sky_index_count = static_cast<std::uint32_t>(indices.size())-sky_first_index;
+
+        // Partition river, lakes, streets and palms into 500 m spatial buckets.
+        // Each bucket receives a conservative sphere computed from its vertices.
+        const std::uint32_t original_sky_first=sky_first_index;
+        constexpr float world_chunk_size=500.0f;
+        std::unordered_map<std::uint64_t,std::vector<std::uint32_t>> world_buckets;
+        for(std::uint32_t index=terrain_end_index;index<original_sky_first;index+=3) {
+            const std::uint32_t ia=indices[index];
+            const std::uint32_t ib=indices[index+1];
+            const std::uint32_t ic=indices[index+2];
+            const auto& a=vertices[ia].position;
+            const auto& b=vertices[ib].position;
+            const auto& d=vertices[ic].position;
+            const float cx=(a[0]+b[0]+d[0])/3.0f;
+            const float cz=(a[2]+b[2]+d[2])/3.0f;
+            const std::int32_t cell_x=static_cast<std::int32_t>(std::floor(cx/world_chunk_size));
+            const std::int32_t cell_z=static_cast<std::int32_t>(std::floor(cz/world_chunk_size));
+            const std::uint64_t key=(static_cast<std::uint64_t>(
+                static_cast<std::uint32_t>(cell_x))<<32) |
+                static_cast<std::uint32_t>(cell_z);
+            auto& bucket=world_buckets[key];
+            bucket.insert(bucket.end(),{ia,ib,ic});
+        }
+        std::vector<std::uint32_t> reordered_indices;
+        reordered_indices.reserve(indices.size());
+        reordered_indices.insert(reordered_indices.end(),indices.begin(),
+                                 indices.begin()+terrain_end_index);
+        for(const auto& entry:world_buckets) {
+            const std::uint64_t key=entry.first;
+            const auto& bucket=entry.second;
+            const std::int32_t cell_x=static_cast<std::int32_t>(
+                static_cast<std::uint32_t>(key>>32));
+            const std::int32_t cell_z=static_cast<std::int32_t>(
+                static_cast<std::uint32_t>(key));
+            StaticWorldChunkDraw draw{};
+            draw.center={(static_cast<float>(cell_x)+0.5f)*world_chunk_size,
+                         55.0f,
+                         (static_cast<float>(cell_z)+0.5f)*world_chunk_size};
+            draw.first_index=static_cast<std::uint32_t>(reordered_indices.size());
+            draw.index_count=static_cast<std::uint32_t>(bucket.size());
+            float radius_squared=0.0f;
+            for(std::uint32_t vertex_index:bucket) {
+                const auto& p=vertices[vertex_index].position;
+                const float dx=p[0]-draw.center[0];
+                const float dy=p[1]-draw.center[1];
+                const float dz=p[2]-draw.center[2];
+                radius_squared=std::max(radius_squared,dx*dx+dy*dy+dz*dz);
+            }
+            draw.radius=std::sqrt(radius_squared)+4.0f;
+            reordered_indices.insert(reordered_indices.end(),bucket.begin(),bucket.end());
+            static_world_chunks.push_back(draw);
+        }
+        sky_first_index=static_cast<std::uint32_t>(reordered_indices.size());
+        sky_index_count=static_cast<std::uint32_t>(indices.size())-original_sky_first;
+        reordered_indices.insert(reordered_indices.end(),
+            indices.begin()+original_sky_first,indices.end());
+        indices.swap(reordered_indices);
 
         // The solar disc is shaded directly on the sky dome using its real
         // angular diameter and a procedural photosphere. No nearby 3D sun
@@ -2041,7 +2117,7 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("Qorvexa Leonida-scale island, chunked cities, instanced buildings, terrain LOD, and camera ready.");
+        Logger::Info("Qorvexa Leonida-scale island, 20 km view distance, full scene frustum culling, downtown spawn, and camera ready.");
         return true;
     }
 
@@ -2377,7 +2453,9 @@ struct VulkanRenderer::Impl {
             vertical_velocity = 0.0f;
         }
         if (camera_position[1] < -7.0f) {
-            camera_position = {0.0f, 14.0f, 10.0f};
+            camera_position = {0.0f, 20.22f, 0.0f};
+            camera_yaw = 0.0f;
+            camera_pitch = -0.08f;
             vertical_velocity = 0.0f;
         }
         const std::array<float, 3> direction{
@@ -2450,11 +2528,18 @@ struct VulkanRenderer::Impl {
         }
         // The ocean quad precedes the terrain sectors in the index buffer.
         vkCmdDrawIndexed(command,6,1,world_first_index,0,0);
-        const std::uint32_t remaining_first=terrain_end_index;
-        const std::uint32_t world_end=world_first_index+world_index_count;
-        if(world_end>remaining_first) {
-            vkCmdDrawIndexed(command,world_end-remaining_first,1,
-                             remaining_first,0,0);
+        // Static river/lake/road/palm chunks are culled by the active camera frustum.
+        for(const StaticWorldChunkDraw& chunk:static_world_chunks) {
+            if(!SphereVisibleInClip(transform,chunk.center,chunk.radius)) continue;
+            const float dx=chunk.center[0]-camera_position[0];
+            const float dy=chunk.center[1]-camera_position[1];
+            const float dz=chunk.center[2]-camera_position[2];
+            if(dx*dx+dy*dy+dz*dz>400000000.0f) continue;
+            vkCmdDrawIndexed(command,chunk.index_count,1,chunk.first_index,0,0);
+        }
+        // The camera-following sky is intentionally always drawn.
+        if(sky_index_count>0) {
+            vkCmdDrawIndexed(command,sky_index_count,1,sky_first_index,0,0);
         }
         static_cast<void>(visible_terrain_chunks);
         const PushConstants world_push{
@@ -2486,7 +2571,7 @@ struct VulkanRenderer::Impl {
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
             const float distance_squared=dx*dx+dy*dy+dz*dz;
-            if(distance_squared>144000000.0f) continue;
+            if(distance_squared>400000000.0f) continue;
             ++visible_city_chunks;
 
             bool was_occluded=false;
