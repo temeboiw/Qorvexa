@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PIPE="/tmp/qorvexa-teleport.fifo"
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(cd -- "$SCRIPT_DIR/.." && pwd)"
+PIPE="$PROJECT_DIR/.qorvexa-teleport.fifo"
 
 if [[ $# -ne 1 ]]; then
     echo "Usage: ./tools/teleport.sh <altitude>"
@@ -12,7 +14,7 @@ if [[ $# -ne 1 ]]; then
 fi
 
 if [[ ! -p "$PIPE" ]]; then
-    echo "Qorvexa is not running, or its teleport FIFO is unavailable."
+    echo "Qorvexa is not running, or its project teleport pipe is unavailable."
     echo "Start ./build/Qorvexa first, then run this command from another proot shell."
     exit 1
 fi
