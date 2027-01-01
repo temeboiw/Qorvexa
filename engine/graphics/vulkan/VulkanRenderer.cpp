@@ -254,6 +254,10 @@ struct VulkanRenderer::Impl {
 
     VkBuffer vertex_buffer = VK_NULL_HANDLE;
     VkDeviceMemory vertex_memory = VK_NULL_HANDLE;
+    void* vertex_mapped = nullptr;
+    std::vector<Vertex> wind_vertices;
+    std::vector<std::array<float, 3>> wind_offsets;
+    std::vector<std::array<float, 3>> wind_velocities;
     VkBuffer index_buffer = VK_NULL_HANDLE;
     VkDeviceMemory index_memory = VK_NULL_HANDLE;
 
@@ -609,7 +613,8 @@ struct VulkanRenderer::Impl {
         VkBufferUsageFlags usage,
         const void* source,
         VkBuffer& buffer,
-        VkDeviceMemory& memory)
+        VkDeviceMemory& memory,
+        void** persistent_mapping = nullptr)
     {
         VkBufferCreateInfo create{VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO};
         create.size = size;
@@ -649,7 +654,11 @@ struct VulkanRenderer::Impl {
             return false;
         }
         std::memcpy(mapped, source, static_cast<std::size_t>(size));
-        vkUnmapMemory(device, memory);
+        if (persistent_mapping != nullptr) {
+            *persistent_mapping = mapped;
+        } else {
+            vkUnmapMemory(device, memory);
+        }
         return true;
     }
 
@@ -1376,9 +1385,16 @@ struct VulkanRenderer::Impl {
             vertices[i].material[2]=emissive;
         }
 
+        // Keep a CPU copy of the undeformed mesh and a persistently mapped
+        // coherent vertex buffer. Wind is simulated as damped spring-mass
+        // motion on the CPU, then uploaded before each frame is submitted.
+        wind_vertices = vertices;
+        wind_offsets.resize(vertices.size(), {0.0f, 0.0f, 0.0f});
+        wind_velocities.resize(vertices.size(), {0.0f, 0.0f, 0.0f});
+
         if (!CreateBuffer(
                 vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
-                vertices.data(), vertex_buffer, vertex_memory) ||
+                vertices.data(), vertex_buffer, vertex_memory, &vertex_mapped) ||
             !CreateBuffer(
                 indices.size() * sizeof(std::uint16_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                 indices.data(), index_buffer, index_memory) ||
@@ -1391,6 +1407,113 @@ struct VulkanRenderer::Impl {
         initialized = true;
         Logger::Info("PBR material pipeline, lit tropical island, palms, sky, sun, gravity, and camera ready.");
         return true;
+    }
+
+    void SimulateWind(float frame_delta)
+    {
+        if (vertex_mapped == nullptr || wind_vertices.empty()) {
+            return;
+        }
+
+        const float frame_time = std::clamp(frame_delta, 0.0f, 0.05f);
+        if (frame_time <= 0.0f) {
+            return;
+        }
+
+        constexpr float fixed_step = 1.0f / 120.0f;
+        const int substeps = std::max(
+            1, static_cast<int>(std::ceil(frame_time / fixed_step)));
+        const float step = frame_time / static_cast<float>(substeps);
+        constexpr float wind_x = 0.83f;
+        constexpr float wind_z = 0.56f;
+
+        for (int substep = 0; substep < substeps; ++substep) {
+            const float simulation_time =
+                elapsed_time - frame_time +
+                (static_cast<float>(substep) + 1.0f) * step;
+
+            for (std::size_t i = 0; i < wind_vertices.size(); ++i) {
+                const Vertex& rest = wind_vertices[i];
+                const float height = rest.wind[0];
+                if (height <= 0.001f) {
+                    continue;
+                }
+
+                auto& displacement = wind_offsets[i];
+                auto& velocity = wind_velocities[i];
+
+                if (height < 0.075f) {
+                    displacement = {0.0f, 0.0f, 0.0f};
+                    velocity = {0.0f, 0.0f, 0.0f};
+                    continue;
+                }
+
+                const bool foliage = rest.wind[2] > 0.5f;
+                const float tree_phase = rest.wind[1];
+                const float blade_phase = rest.wind[3];
+
+                const float gust_envelope =
+                    1.0f +
+                    0.34f * std::sin(simulation_time * 0.47f + tree_phase) +
+                    0.19f * std::sin(simulation_time * 1.13f +
+                                     tree_phase * 1.71f);
+                const float eddies =
+                    0.12f * std::sin(simulation_time * 2.7f +
+                                     rest.position[0] * 1.9f +
+                                     rest.position[2] * 1.3f +
+                                     blade_phase * 2.0f);
+                const float wind_speed = std::clamp(
+                    4.2f * gust_envelope + eddies, 0.8f, 8.8f);
+
+                const float height_squared = height * height;
+                const float aerodynamic_force =
+                    wind_speed * wind_speed *
+                    (foliage ? 0.105f : 0.135f) *
+                    (foliage ? height : height_squared);
+
+                const float stiffness = foliage ? 19.0f : 31.0f;
+                const float damping = foliage ? 4.8f : 7.2f;
+                const float gust_direction =
+                    1.0f + 0.10f * std::sin(
+                        simulation_time * 0.63f + tree_phase * 2.4f);
+                const float target_amount =
+                    aerodynamic_force / stiffness * gust_direction;
+                const float crosswind =
+                    0.12f * std::sin(simulation_time * 0.91f +
+                                     tree_phase + blade_phase) *
+                    target_amount;
+                const std::array<float, 3> target{
+                    wind_x * target_amount - wind_z * crosswind,
+                    foliage
+                        ? 0.045f * std::sin(
+                            simulation_time * 1.8f + blade_phase * 3.0f) *
+                          target_amount
+                        : 0.0f,
+                    wind_z * target_amount + wind_x * crosswind
+                };
+
+                const float mass = foliage ? 0.72f : 1.0f;
+                for (int axis = 0; axis < 3; ++axis) {
+                    const float spring_force =
+                        stiffness * (target[axis] - displacement[axis]);
+                    const float damping_force = damping * velocity[axis];
+                    const float acceleration =
+                        (spring_force - damping_force) / mass;
+                    velocity[axis] += acceleration * step;
+                    displacement[axis] += velocity[axis] * step;
+                }
+            }
+        }
+
+        auto* output = static_cast<Vertex*>(vertex_mapped);
+        for (std::size_t i = 0; i < wind_vertices.size(); ++i) {
+            output[i] = wind_vertices[i];
+            if (wind_vertices[i].wind[0] > 0.001f) {
+                output[i].position[0] += wind_offsets[i][0];
+                output[i].position[1] += wind_offsets[i][1];
+                output[i].position[2] += wind_offsets[i][2];
+            }
+        }
     }
 
     bool Draw(float delta_time, Window& window)
@@ -1417,6 +1540,7 @@ struct VulkanRenderer::Impl {
 
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
         elapsed_time += dt;
+        SimulateWind(dt);
         rotation += dt * 0.9f;
 
         camera_yaw += window.ConsumeMouseDeltaX() * camera_config.look_sensitivity;
@@ -1619,6 +1743,10 @@ struct VulkanRenderer::Impl {
             if (pipeline_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, pipeline_layout, nullptr);
             if (render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, render_pass, nullptr);
 
+            if (vertex_mapped != nullptr && vertex_memory != VK_NULL_HANDLE) {
+                vkUnmapMemory(device, vertex_memory);
+                vertex_mapped = nullptr;
+            }
             if (vertex_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, vertex_buffer, nullptr);
             if (vertex_memory != VK_NULL_HANDLE) vkFreeMemory(device, vertex_memory, nullptr);
             if (index_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, index_buffer, nullptr);
