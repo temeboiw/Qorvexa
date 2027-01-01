@@ -35,6 +35,14 @@ struct Window::LinuxData {
     float mouse_delta_y = 0.0f;
     bool mouse_captured = false;
     Cursor invisible_cursor = 0;
+    bool touch_active = false;
+    bool touch_look_mode = false;
+    float touch_origin_x = 0.0f;
+    float touch_origin_y = 0.0f;
+    float touch_x = 0.0f;
+    float touch_y = 0.0f;
+    float touch_move_x = 0.0f;
+    float touch_move_y = 0.0f;
 };
 #endif
 
@@ -201,7 +209,7 @@ bool Window::Create(const WindowConfig& config)
     XSelectInput(
         linux_->display,
         linux_->handle,
-        ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | PointerMotionMask | FocusChangeMask);
+        ExposureMask | StructureNotifyMask | KeyPressMask | KeyReleaseMask | PointerMotionMask | ButtonPressMask | ButtonReleaseMask | FocusChangeMask);
 
     linux_->close_message = XInternAtom(
         linux_->display,
@@ -316,6 +324,34 @@ void Window::PollEvents()
             if (key < linux_->keys.size()) {
                 linux_->keys[static_cast<std::size_t>(key)] = false;
             }
+        } else if (event.type == ButtonPress && !linux_->mouse_captured) {
+            linux_->touch_active = true;
+            linux_->touch_look_mode = event.xbutton.x >= static_cast<int>(width_ / 2);
+            linux_->touch_origin_x = static_cast<float>(event.xbutton.x);
+            linux_->touch_origin_y = static_cast<float>(event.xbutton.y);
+            linux_->touch_x = linux_->touch_origin_x;
+            linux_->touch_y = linux_->touch_origin_y;
+            linux_->touch_move_x = 0.0f;
+            linux_->touch_move_y = 0.0f;
+        } else if (event.type == ButtonRelease && !linux_->mouse_captured) {
+            linux_->touch_active = false;
+            linux_->touch_move_x = 0.0f;
+            linux_->touch_move_y = 0.0f;
+        } else if (event.type == MotionNotify && linux_->touch_active && !linux_->mouse_captured) {
+            const float x = static_cast<float>(event.xmotion.x);
+            const float y = static_cast<float>(event.xmotion.y);
+            if (linux_->touch_look_mode) {
+                linux_->mouse_delta_x += x - linux_->touch_x;
+                linux_->mouse_delta_y += y - linux_->touch_y;
+            } else {
+                constexpr float radius = 72.0f;
+                const float dx = x - linux_->touch_origin_x;
+                const float dy = y - linux_->touch_origin_y;
+                linux_->touch_move_x = std::clamp(dx / radius, -1.0f, 1.0f);
+                linux_->touch_move_y = std::clamp(dy / radius, -1.0f, 1.0f);
+            }
+            linux_->touch_x = x;
+            linux_->touch_y = y;
         } else if (event.type == MotionNotify && linux_->mouse_captured) {
             const int center_x = static_cast<int>(width_ / 2);
             const int center_y = static_cast<int>(height_ / 2);
@@ -527,6 +563,24 @@ float Window::ConsumeMouseDeltaY() noexcept
     const float value = linux_->mouse_delta_y;
     linux_->mouse_delta_y = 0.0f;
     return value;
+#else
+    return 0.0f;
+#endif
+}
+
+float Window::GetTouchMoveX() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr ? linux_->touch_move_x : 0.0f;
+#else
+    return 0.0f;
+#endif
+}
+
+float Window::GetTouchMoveY() const noexcept
+{
+#ifdef __linux__
+    return linux_ != nullptr ? linux_->touch_move_y : 0.0f;
 #else
     return 0.0f;
 #endif
