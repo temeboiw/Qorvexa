@@ -1209,25 +1209,25 @@ struct VulkanRenderer::Impl {
                              {0.13f,0.39f,0.12f});
                     previous=current;
                 }
-                // Paired narrow leaflets create the feathered silhouette of a palm frond.
-                for(int leaf=1;leaf<=11;++leaf) {
-                    const float t=0.10f+0.075f*leaf;
+                // Broad, closely spaced paired leaflets create a dense feathered palm frond.
+                for(int leaf=1;leaf<=15;++leaf) {
+                    const float t=0.13f+0.054f*leaf;
                     const float sweep=length*t;
                     const float arch=0.62f*scale*std::sin(t*3.14159265f)-0.30f*scale*t*t;
-                    const float blade_length=(0.34f*std::sin(t*3.14159265f)+0.045f)*scale;
+                    const float blade_length=(0.46f*std::sin(t*3.14159265f)+0.065f)*scale;
                     const std::array<float,3> root{
                         crown_x+dx*sweep,crown_y+arch,crown_z+dz*sweep};
                     const float droop=(0.025f+0.065f*t)*scale;
                     for(int side_sign : {-1,1}) {
                         const float side=static_cast<float>(side_sign);
                         const std::array<float,3> tip{
-                            root[0]+side_x*blade_length*side+dx*0.055f*scale,
+                            root[0]+side_x*blade_length*side+dx*0.035f*scale,
                             root[1]-droop-0.015f*scale*std::sin(t*3.14159265f),
-                            root[2]+side_z*blade_length*side+dz*0.055f*scale};
+                            root[2]+side_z*blade_length*side+dz*0.035f*scale};
                         const std::array<float,3> edge{
-                            root[0]+side_x*blade_length*side*0.52f+dx*0.028f*scale,
+                            root[0]+side_x*blade_length*side*0.52f+dx*0.018f*scale,
                             root[1]+0.012f*scale,
-                            root[2]+side_z*blade_length*side*0.52f+dz*0.028f*scale};
+                            root[2]+side_z*blade_length*side*0.52f+dz*0.018f*scale};
                         const std::array<float,3> green_a{0.10f,0.34f,0.12f};
                         const std::array<float,3> green_b{0.19f,0.52f,0.16f};
                         const std::array<float,3> green_c{0.07f,0.25f,0.09f};
