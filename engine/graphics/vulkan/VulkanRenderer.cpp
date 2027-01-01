@@ -1262,7 +1262,7 @@ struct VulkanRenderer::Impl {
         // A 124 km Finnish-style island. The polar grid concentrates samples
         // near the playable centre and progressively reduces detail towards
         // the horizon. World units are metres.
-        constexpr float island_radius = 100000.0f;
+        constexpr float island_radius = 115000.0f;
         constexpr int island_rings = 512;
         constexpr int island_segments = 1024;
         constexpr float pi = 3.14159265359f;
@@ -1294,10 +1294,10 @@ struct VulkanRenderer::Impl {
         // Open sea extends beyond the island coastline; the far clip plane
         // is sized for landscape-scale vistas rather than the old tiny diorama.
         const std::array<float,3> ocean_color{0.035f,0.23f,0.31f};
-        add_quad({-220000.0f,-3.0f,-220000.0f},
-                 {220000.0f,-3.0f,-220000.0f},
-                 {220000.0f,-3.0f,220000.0f},
-                 {-220000.0f,-3.0f,220000.0f},ocean_color);
+        add_quad({-260000.0f,-3.0f,-260000.0f},
+                 {260000.0f,-3.0f,-260000.0f},
+                 {260000.0f,-3.0f,260000.0f},
+                 {-260000.0f,-3.0f,260000.0f},ocean_color);
 
         const std::uint32_t island_base =
             static_cast<std::uint32_t>(vertices.size());
@@ -1306,19 +1306,31 @@ struct VulkanRenderer::Impl {
             const float radial=std::pow(t,1.72f);
             for (int segment=0; segment<island_segments; ++segment) {
                 const float angle=2.0f*pi*segment/island_segments;
+                // Multiple coastline wavelengths form headlands, coves and
+                // broad bays rather than a nearly perfect circular island.
                 const float shore=1.0f +
-                    0.0032f*std::sin(angle*7.0f) +
-                    0.0018f*std::sin(angle*19.0f+0.8f);
+                    0.035f*std::sin(angle*3.0f+0.4f) +
+                    0.020f*std::sin(angle*7.0f+1.1f) +
+                    0.010f*std::sin(angle*13.0f-0.7f) +
+                    0.004f*std::sin(angle*29.0f+2.0f);
                 const float radius=island_radius*radial*shore;
                 const float x=std::cos(angle)*radius;
                 const float z=std::sin(angle)*radius;
                 const float y=terrain_height(x,z);
                 const float edge=std::clamp((1.0f-radial)/0.045f,0.0f,1.0f);
                 const float grass=0.5f+0.5f*std::sin(x*0.0007f+z*0.0004f);
-                const std::array<float,3> color{
+                std::array<float,3> color{
                     0.13f+0.055f*grass+0.20f*(1.0f-edge),
                     0.29f+0.13f*grass+0.12f*(1.0f-edge),
                     0.12f+0.045f*grass+0.035f*(1.0f-edge)};
+                // A broad pale sand band follows the irregular shoreline.
+                float beach=std::clamp((radial-0.895f)/0.095f,0.0f,1.0f);
+                beach=beach*beach*(3.0f-2.0f*beach);
+                const std::array<float,3> sand{0.66f,0.55f,0.37f};
+                for(int channel=0;channel<3;++channel)
+                    color[static_cast<std::size_t>(channel)]=
+                        color[static_cast<std::size_t>(channel)]*(1.0f-beach)+
+                        sand[static_cast<std::size_t>(channel)]*beach;
                 vertices.push_back({{x,y,z},{color[0],color[1],color[2]}});
             }
         }
@@ -1455,15 +1467,46 @@ struct VulkanRenderer::Impl {
             identity_instance.color[2]=identity_instance.color[3]=1.0f;
         building_instances.push_back(identity_instance);
 
-        struct CityStyle { float x; float z; int blocks; float spacing; int kind; const char* name; };
-        // Five adjoining, human-scale districts form one compact city around
-        // the downtown spawn rather than three isolated city islands.
+        struct CityStyle {
+            float x;
+            float z;
+            int blocks;
+            float spacing;
+            int kind;
+            int group;
+            int section;
+            const char* name;
+        };
+        // Four independent urban areas. The original city is expanded around
+        // the downtown spawn; the other three are placed across the island.
+        // Each entry is one named, connected district of its parent city.
         const CityStyle cities[] = {
-            {0.0f, 0.0f, 13, 62.0f, 0, "Solstice Downtown"},
-            {-800.0f, 0.0f, 13, 62.0f, 1, "Palmhaven"},
-            {800.0f, 0.0f, 13, 62.0f, 2, "Calle Verde"},
-            {-400.0f, 800.0f, 13, 62.0f, 3, "Azure Coast"},
-            {400.0f, 800.0f, 13, 62.0f, 4, "Ironwood"}
+            // CITY 1: SOLSTICE CITY — five larger central districts.
+            {0.0f,0.0f,17,68.0f,0,0,0,"Solstice Downtown"},
+            {-900.0f,0.0f,13,62.0f,1,0,1,"Palmhaven"},
+            {900.0f,0.0f,13,62.0f,2,0,2,"Calle Verde"},
+            {-450.0f,900.0f,13,62.0f,3,0,3,"Azure Coast"},
+            {450.0f,900.0f,13,62.0f,4,0,4,"Ironwood"},
+
+            // CITY 2: PORT AURORA — three compact harbour districts.
+            {-48500.0f,36500.0f,9,70.0f,1,1,0,"Harbor Point"},
+            {-47950.0f,36500.0f,9,70.0f,2,1,1,"Bellavista"},
+            {-47400.0f,36500.0f,9,70.0f,3,1,2,"Old Marina"},
+
+            // CITY 3: CORAL BAY — low-rise coastal and resort neighbourhoods.
+            {99000.0f,25000.0f,9,70.0f,3,2,0,"Pelican Point"},
+            {98450.0f,25000.0f,9,70.0f,4,2,1,"Seabreeze"},
+            {99550.0f,25000.0f,9,70.0f,2,2,2,"Mariner's Row"},
+
+            // CITY 4: GRAND LEONIDA — the island's largest eight-section city.
+            {-30000.0f,-85000.0f,13,74.0f,0,3,0,"Crown District"},
+            {-30000.0f,-85900.0f,13,74.0f,1,3,1,"Northgate"},
+            {-30900.0f,-85000.0f,13,74.0f,2,3,2,"Westhaven"},
+            {-29100.0f,-85000.0f,13,74.0f,3,3,3,"Eastbank"},
+            {-30900.0f,-84100.0f,13,74.0f,4,3,4,"Magnolia Park"},
+            {-30000.0f,-84100.0f,13,74.0f,1,3,5,"Southpoint"},
+            {-29100.0f,-84100.0f,13,74.0f,2,3,6,"Bayside"},
+            {-29100.0f,-85900.0f,13,74.0f,3,3,7,"Cypress Grove"}
         };
         auto make_instance = [](float cx,float cy,float cz,float sx,float sy,float sz,
                                  const std::array<float,3>& colour,float yaw=0.0f) {
@@ -1663,7 +1706,8 @@ struct VulkanRenderer::Impl {
                 std::uint32_t id = 0;
             };
             std::vector<RoadPath> road_paths;
-            std::uint32_t next_road_id=static_cast<std::uint32_t>(city.kind*100);
+            std::uint32_t next_road_id=
+                static_cast<std::uint32_t>(city.group*100000+city.section*1000);
             const auto add_curved_road = [&](const std::array<float,2>& p0,
                                              const std::array<float,2>& p1,
                                              const std::array<float,2>& p2,
@@ -1739,7 +1783,8 @@ struct VulkanRenderer::Impl {
                         lane.end=direction==0?lane_b:lane_a;
                         lane.tangent={tx*sign,0.0f,tz*sign};
                         lane.width=std::min(3.5f,road_width*0.25f);
-                        lane.speed_limit_mps=city.kind==0?13.9f:16.7f;
+                        lane.speed_limit_mps=city.group==0?13.9f:
+                            (city.group==3?16.7f:15.3f);
                         lane.road_id=path.id;
                         lane.direction=static_cast<std::uint8_t>(direction);
                         road_lane_segments.push_back(lane);
@@ -1826,15 +1871,16 @@ struct VulkanRenderer::Impl {
                 road_paths.push_back(std::move(path));
             };
             const float span=cityHalf*0.96f;
-            // Thirteen gently bending avenues in each direction create short,
-            // connected blocks instead of three isolated roads.
-            for(int line=-6;line<=6;++line) {
+            // Every district scales its street grid to its own block count.
+            const int road_half=city.blocks/2;
+            for(int line=-road_half;line<=road_half;++line) {
                 const float offset=static_cast<float>(line)*city.spacing;
                 const float bend_a=line==0?0.0f:
-                    std::sin(static_cast<float>(line)*0.83f+city.kind)*10.0f;
+                    std::sin(static_cast<float>(line)*0.83f+city.kind+city.section)*10.0f;
                 const float bend_b=line==0?0.0f:
-                    std::cos(static_cast<float>(line)*0.71f+city.kind)*9.0f;
-                const float width=(line==0)?14.0f:(city.kind==1?10.5f:11.5f);
+                    std::cos(static_cast<float>(line)*0.71f+city.kind+city.section)*9.0f;
+                const float width=(line==0)?(city.group==3?16.0f:14.0f):
+                    (city.group==2?10.0f:(city.kind==1?10.5f:11.5f));
                 add_curved_road({city.x-span,city.z+offset},
                                 {city.x-span*0.34f,city.z+offset+bend_a},
                                 {city.x+span*0.34f,city.z+offset-bend_b},
@@ -1844,9 +1890,9 @@ struct VulkanRenderer::Impl {
                                 {city.x+offset-bend_a,city.z+span*0.34f},
                                 {city.x+offset+bend_b*0.25f,city.z+span},width);
             }
-            if(city.kind==0) {
-                // Short curved connectors close the seams between the five
-                // adjoining district street grids.
+            if(city.group==0 && city.section==0) {
+                // Short curved connectors close the seams around the original
+                // downtown core and its adjoining residential sections.
                 add_curved_road({city.x-span,city.z},
                                 {city.x-span-8.0f,city.z+3.0f},
                                 {city.x-span-18.0f,city.z+3.0f},
@@ -1984,6 +2030,8 @@ struct VulkanRenderer::Impl {
                 }
             }
             constexpr int chunk_lots=4;
+            const int home_count=(city.group==1 || city.group==2)?2:
+                ((city.group==0 && city.section==0) || (city.group==3 && city.section==0)?3:3);
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
                 for(int gx0=-half;gx0<=half;gx0+=chunk_lots) {
                     CityChunkDraw chunk{};
@@ -2003,13 +2051,20 @@ struct VulkanRenderer::Impl {
 
                             // Each 115 m urban block contains several modest
                             // detached homes instead of one oversized monolith.
-                            for(int home=0;home<4;++home) {
+                            for(int home=0;home<home_count;++home) {
                                 const float base_seed=std::sin((gx+31)*12.9898f+
-                                    (gz-17)*78.233f+city.kind*19.19f+home*37.719f);
+                                    (gz-17)*78.233f+city.kind*19.19f+
+                                    city.group*47.31f+city.section*13.71f+home*37.719f);
                                 const float variation=base_seed-std::floor(base_seed);
-                                const float offset_x=(home%2==0?-1.0f:1.0f)*
+                                const float home_x_sign=home_count==2
+                                    ? (home==0?-1.0f:1.0f)
+                                    : (home%2==0?-1.0f:1.0f);
+                                const float home_z_sign=home_count==2
+                                    ? (home==0?-1.0f:1.0f)
+                                    : (home<2?-1.0f:1.0f);
+                                const float offset_x=home_x_sign*
                                     city.spacing*0.28f+(variation-0.5f)*2.0f;
-                                const float offset_z=(home<2?-1.0f:1.0f)*
+                                const float offset_z=home_z_sign*
                                     city.spacing*0.28f+
                                     (std::sin(base_seed*41.7f)-0.5f)*2.0f;
                                 const float lot_x=city.x+gx*city.spacing+offset_x;
@@ -2032,9 +2087,10 @@ struct VulkanRenderer::Impl {
                                     : 3.45f+variation*0.85f;
                                 // A small number of 3-storey walk-ups give
                                 // the neighbourhood a believable Miami mix.
-                                const bool walkup=city.kind==0 &&
+                                const bool walkup=((city.group==0 && city.section==0) ||
+                                    (city.group==3 && city.section==0)) &&
                                     std::abs(gx)<5 && std::abs(gz)<5 &&
-                                    variation>0.94f;
+                                    variation>0.91f;
                                 if(walkup) height=10.5f+variation*3.0f;
 
                                 const float width=9.0f+variation*4.8f;
@@ -2052,7 +2108,14 @@ struct VulkanRenderer::Impl {
                                     variation*static_cast<float>(walls.size()))%walls.size()];
                                 // Each district gets its own restrained
                                 // architectural palette instead of one city-wide tint.
-                                if(city.kind==1) {
+                                if(city.group==2) {
+                                    const std::array<std::array<float,3>,4> coast_homes{{
+                                        {{0.88f,0.82f,0.70f}},{{0.72f,0.82f,0.80f}},
+                                        {{0.84f,0.72f,0.61f}},{{0.91f,0.87f,0.76f}}
+                                    }};
+                                    wall=coast_homes[static_cast<std::size_t>(
+                                        home+city.section)%coast_homes.size()];
+                                } else if(city.kind==1) {
                                     wall=home%2==0?std::array<float,3>{0.86f,0.78f,0.65f}
                                                   :std::array<float,3>{0.79f,0.72f,0.61f};
                                 } else if(city.kind==2) {
@@ -2128,15 +2191,19 @@ struct VulkanRenderer::Impl {
 
                             // Sparse neighbourhood shops / low-rise apartments
                             // sit at selected intersections, never as giant towers.
-                            if((city.kind==0 && std::abs(gx)<4 && std::abs(gz)<4 &&
-                                ((gx+gz)%3==0)) ||
-                               (city.kind==2 && gx%3==0 && gz%2==0) ||
-                               (city.kind==4 && std::abs(gx)<5 && std::abs(gz)<5 &&
-                                ((gx+gz)%4==0))) {
+                            if((city.group==0 && city.section==0 &&
+                                std::abs(gx)<6 && std::abs(gz)<6 && ((gx+gz)%3==0)) ||
+                               (city.group==1 && gx%3==0 && gz%2==0) ||
+                               (city.group==2 && gx%3==0 && gz%3==0) ||
+                               (city.group==3 && gx%3==0 && gz%3==0) ||
+                               (city.group==0 && city.kind==4 &&
+                                std::abs(gx)<5 && std::abs(gz)<5 && ((gx+gz)%4==0))) {
                                 const float seed=std::sin(gx*23.17f+gz*61.91f);
                                 const float v=seed-std::floor(seed);
-                                const float h=city.kind==4?5.5f+v*3.0f:
-                                    (city.kind==2?7.0f+v*4.0f:10.0f+v*5.0f);
+                                const float h=city.group==2?5.5f+v*4.0f:
+                                    (city.group==3?8.0f+v*7.0f:
+                                     (city.kind==4?5.5f+v*3.0f:
+                                      (city.kind==2?7.0f+v*4.0f:10.0f+v*5.0f)));
                                 const float bx=city.x+gx*city.spacing;
                                 const float bz=city.z+gz*city.spacing;
                                 const auto colour=std::array<float,3>{0.70f,0.68f,0.61f};
@@ -2776,11 +2843,16 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
+        Logger::Info("City 1: Solstice City — 5 sections.");
+        Logger::Info("City 2: Port Aurora — 3 sections.");
+        Logger::Info("City 3: Coral Bay — 3 coastal sections.");
+        Logger::Info("City 4: Grand Leonida — 8 sections, the largest city.");
         for(const CityStyle& district:cities) {
-            Logger::Info(std::string("City district ready: ")+district.name);
+            Logger::Info(std::string("District ready: ")+district.name);
         }
-        Logger::Info("City infrastructure: curved two-way roads, continuous sidewalks, driveways, garages, streetlights, zebra crossings and traffic signals.");
-        Logger::Info("Qorvexa five-district open world, 20 km view distance, full scene frustum culling and downtown spawn ready.");
+        Logger::Info("Island: 230 km across, irregular coves and headlands, pale sandy coastline.");
+        Logger::Info("City infrastructure: curved roads, two-way lanes, continuous sidewalks, driveways, garages, streetlights and traffic signals.");
+        Logger::Info("Qorvexa four-city, nineteen-district open world, 20 km view distance, full scene frustum culling and downtown spawn ready.");
         return true;
     }
 
