@@ -119,3 +119,20 @@ vulkaninfo --summary
 ```
 
 A visible X11 window alone does not guarantee that the Vulkan loader can access a Vulkan device or a compatible X11 presentation driver.
+
+
+## Graphics V2 — 3D camera and grid
+
+The Linux Vulkan demo now includes a perspective first-person camera, mouse
+look, WASD movement, vertical movement, and a 3D grid platform. The camera uses
+view and perspective projection matrices and supports a configurable field of
+view through `VulkanRenderer::SetFieldOfView(degrees)` (clamped to 30–110°).
+
+Controls:
+- **W/A/S/D** — move horizontally
+- **Mouse** — look around
+- **Space** — move upward
+- **X** — move downward
+- **Q / Escape** — quit
+
+The initial demo FOV is 75 degrees, configured in `game/main.cpp`.
