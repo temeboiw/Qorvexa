@@ -1709,8 +1709,8 @@ struct VulkanRenderer::Impl {
                                             {asphalt[0],asphalt[1],asphalt[2]}});
                     }
                     for(int k=0;k<cap_steps;++k) {
-                        indices.insert(indices.end(),{base,base+1u+
-                            static_cast<std::uint32_t>(k),base+2u+
+                        indices.insert(indices.end(),{base,base+2u+
+                            static_cast<std::uint32_t>(k),base+1u+
                             static_cast<std::uint32_t>(k)});
                     }
                 };
@@ -1781,8 +1781,8 @@ struct VulkanRenderer::Impl {
                                         {asphalt[0],asphalt[1],asphalt[2]}});
                 }
                 for(int k=0;k<steps;++k)
-                    indices.insert(indices.end(),{base,base+1u+static_cast<std::uint32_t>(k),
-                                                   base+2u+static_cast<std::uint32_t>(k)});
+                    indices.insert(indices.end(),{base,base+2u+static_cast<std::uint32_t>(k),
+                                                   base+1u+static_cast<std::uint32_t>(k)});
             }
             // Downtown's main approach bends out to the central river bridge,
             // linking the city centre to the neighbourhoods on the far bank.
