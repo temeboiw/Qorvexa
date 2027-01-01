@@ -619,3 +619,65 @@ There are no cars or NPC traffic agents yet. Lane turn-connection graphs,
 pedestrian navigation, vehicle collision handling and pathfinding remain
 future systems. The road and house geometry has not been compiled or visually
 validated on the target Mali GPU in this commit.
+
+
+## Four-city island expansion
+
+The island has been expanded from a 200 km-wide circular landmass to a
+roughly 230 km-wide procedural island. Its coastline now uses several
+overlapping angular scales to create irregular headlands and coves, and a
+pale sand band follows the outer shoreline. The existing rolling terrain,
+river, lakes and terrain-sector LOD remain in place.
+
+There are four separated urban areas containing nineteen named sections:
+
+### City 1 — Solstice City
+The enlarged central city remains the starting area. Its downtown footprint
+is larger, with four small homes per block cluster in the central section and
+three in its surrounding neighbourhood districts.
+
+1. Solstice Downtown
+2. Palmhaven
+3. Calle Verde
+4. Azure Coast
+5. Ironwood
+
+### City 2 — Port Aurora
+A compact harbour city with three connected districts and a lower-rise
+waterfront character.
+
+1. Harbor Point
+2. Bellavista
+3. Old Marina
+
+### City 3 — Coral Bay
+A coastal city positioned close to the island's sandy shoreline. Its three
+sections use lighter coastal house colours, smaller commercial buildings and
+a more resort-oriented low-rise character.
+
+1. Pelican Point
+2. Seabreeze
+3. Mariner's Row
+
+### City 4 — Grand Leonida
+The island's largest city, built from eight adjoining sections. Its districts
+use a larger street footprint and a denser mix of residential and commercial
+blocks.
+
+1. Crown District
+2. Northgate
+3. Westhaven
+4. Eastbank
+5. Magnolia Park
+6. Southpoint
+7. Bayside
+8. Cypress Grove
+
+Each district has its own generated street grid, lane data, house placement,
+shops and city chunks. District grids overlap at their edges to create
+connected urban areas. The central city remains the initial spawn location;
+the other three cities are placed separately across the island.
+
+This is still procedural city geometry rather than a surveyed real-world map.
+The new island and city layout has not yet been compiled or visually tested
+on the target Mali GPU.
