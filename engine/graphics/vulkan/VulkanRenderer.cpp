@@ -1475,7 +1475,7 @@ struct VulkanRenderer::Impl {
             const float dz = pb[2] - pa[2];
             const float length = std::sqrt(dx*dx + dy*dy + dz*dz);
             if (length > 0.0001f) {
-                wind_springs.push_back({low, high, length, stiffness});
+                wind_springs.push_back({low, high, length, std::max(stiffness, 0.985f)});
             }
         };
         for (std::size_t i = world_first_index;
@@ -1675,16 +1675,16 @@ struct VulkanRenderer::Impl {
                     4.2f * gust + turbulence, 0.8f, 8.8f);
                 const float height = std::clamp(node.height, 0.0f, 1.25f);
                 const float foliage = node.foliage;
-                const float drag_coefficient = foliage > 0.5f ? 0.095f : 0.028f;
+                const float drag_coefficient = foliage > 0.5f ? 0.018f : 0.008f;
                 const float exposed_area = foliage > 0.5f
-                    ? 0.35f + height * 0.45f
-                    : height * height * 0.20f;
+                    ? 0.16f + height * 0.18f
+                    : height * height * 0.08f;
 
                 // Drag grows with the square of wind speed. The resulting
                 // acceleration is integrated into each shared mass node.
                 const float drag = 0.5f * 1.225f *
                     drag_coefficient * exposed_area *
-                    wind_speed * wind_speed * 0.24f;
+                    wind_speed * wind_speed * 0.035f;
                 const float direction_variation =
                     0.10f * std::sin(simulation_time * 0.61f +
                                      node.tree_phase * 2.1f);
