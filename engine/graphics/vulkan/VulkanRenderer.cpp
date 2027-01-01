@@ -1232,6 +1232,32 @@ struct VulkanRenderer::Impl {
             add_triangle(a,b,d,color,color,color);
             add_triangle(a,d,e,color,color,color);
         };
+        // Emissive quads are used for lamp lenses. A non-zero phase group
+        // marks a traffic signal aspect for the shader's timed red/amber/green cycle.
+        auto add_emissive_quad = [&](const std::array<float,3>& a,
+                                     const std::array<float,3>& b,
+                                     const std::array<float,3>& d,
+                                     const std::array<float,3>& e,
+                                     const std::array<float,3>& color,
+                                     float phase_group=0.0f) {
+            const auto make_vertex=[&](const std::array<float,3>& position) {
+                Vertex vertex{};
+                for(int axis=0;axis<3;++axis) {
+                    vertex.position[axis]=position[static_cast<std::size_t>(axis)];
+                    vertex.color[axis]=color[static_cast<std::size_t>(axis)];
+                }
+                vertex.material[1]=phase_group;
+                vertex.material[2]=1.0f;
+                return vertex;
+            };
+            const auto base=static_cast<std::uint32_t>(vertices.size());
+            vertices.push_back(make_vertex(a));
+            vertices.push_back(make_vertex(b));
+            vertices.push_back(make_vertex(d));
+            vertices.push_back(make_vertex(e));
+            indices.insert(indices.end(),{base,base+1u,base+2u,
+                                           base,base+2u,base+3u});
+        };
 
         // A 124 km Finnish-style island. The polar grid concentrates samples
         // near the playable centre and progressively reduces detail towards
@@ -1768,11 +1794,11 @@ struct VulkanRenderer::Impl {
                         add_quad({lx,pole_top-0.12f,lz},{arm_x,pole_top-0.12f,arm_z},
                                  {arm_x,pole_top+0.04f,arm_z},{lx,pole_top+0.04f,lz},
                                  {0.20f,0.21f,0.22f});
-                        add_quad({arm_x-0.42f,pole_top-0.05f,arm_z-0.22f},
-                                 {arm_x+0.42f,pole_top-0.05f,arm_z-0.22f},
-                                 {arm_x+0.42f,pole_top+0.10f,arm_z+0.22f},
-                                 {arm_x-0.42f,pole_top+0.10f,arm_z+0.22f},
-                                 {0.95f,0.83f,0.58f});
+                        add_emissive_quad({arm_x-0.42f,pole_top-0.05f,arm_z-0.22f},
+                                          {arm_x+0.42f,pole_top-0.05f,arm_z-0.22f},
+                                          {arm_x+0.42f,pole_top+0.10f,arm_z+0.22f},
+                                          {arm_x-0.42f,pole_top+0.10f,arm_z+0.22f},
+                                          {0.95f,0.83f,0.58f});
                     }
                 }
                 // Circular asphalt caps close open road ends cleanly.
@@ -1926,7 +1952,7 @@ struct VulkanRenderer::Impl {
                 }
                 // Two compact traffic-signal assemblies mark selected
                 // junctions; all three coloured aspects are modelled.
-                const auto add_signal_unit=[&](float sx,float sz) {
+                const auto add_signal_unit=[&](float sx,float sz,float phase_group) {
                     const float ground=terrain_height(sx,sz)+0.15f;
                     const float top=ground+4.75f;
                     const std::array<float,3> pole{0.18f,0.19f,0.20f};
@@ -1944,16 +1970,17 @@ struct VulkanRenderer::Impl {
                     }};
                     for(int lamp=0;lamp<3;++lamp) {
                         const float ly=head_y+0.13f+static_cast<float>(2-lamp)*0.36f;
-                        add_quad({sx-0.19f,ly,head_z-0.025f},
-                                 {sx+0.19f,ly,head_z-0.025f},
-                                 {sx+0.19f,ly+0.27f,head_z-0.025f},
-                                 {sx-0.19f,ly+0.27f,head_z-0.025f},
-                                 lights[static_cast<std::size_t>(lamp)]);
+                        add_emissive_quad({sx-0.19f,ly,head_z-0.025f},
+                                          {sx+0.19f,ly,head_z-0.025f},
+                                          {sx+0.19f,ly+0.27f,head_z-0.025f},
+                                          {sx-0.19f,ly+0.27f,head_z-0.025f},
+                                          lights[static_cast<std::size_t>(lamp)],
+                                          phase_group);
                     }
                 };
                 if((junction_index%7u)==0u) {
-                    add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f);
-                    add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f);
+                    add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f,0.0f);
+                    add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f,1.0f);
                 }
             }
             constexpr int chunk_lots=4;
