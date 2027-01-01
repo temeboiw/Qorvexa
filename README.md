@@ -12,7 +12,7 @@ Qorvexa is a code-driven, cross-platform game engine written in C++23.
 
 - Vulkan is the first native graphics backend.
 - WebGPU is planned as an additional backend.
-- The current Linux Vulkan demo renders a procedural tropical island, palm trees, an atmospheric sky, a spherical sun, a first-person camera and a rotating rainbow cube using a procedural PBR lighting foundation.
+- The current Linux Vulkan demo renders a large procedural Finnish-style island, a winding river, freshwater lakes, palm-tree wind tests, an atmospheric sky, a first-person camera and a rotating rainbow cube using a procedural PBR lighting foundation.
 
 ## Scripting
 
@@ -284,3 +284,25 @@ native Android renderer. Native Android Vulkan surface/input support is still
 required for a direct Android application build. Actual GPU use depends on the
 Vulkan driver exposed by the runtime; Termux:X11/proot may expose only a
 CPU renderer.
+
+
+## Graphics V8 — 124 km Finnish island, terrain LOD and view culling
+
+- Replaced the small tropical test island with a procedural island 124 km
+  across, using metres as world units.
+- Added broad rolling terrain variation, an irregular coastline and open sea.
+- Added a winding freshwater river with a continuous analytic centreline.
+- Added three freshwater lakes with terrain basins and calm water surfaces.
+- Terrain is divided into radial sectors with conservative bounding spheres.
+- Four terrain index levels are generated per sector and selected by camera
+  distance, reducing distant triangle counts.
+- Sectors outside the camera frustum are skipped before issuing Vulkan draws.
+- Moved the terrain index path to 32-bit indices so the expanded world mesh
+  is not limited by 16-bit vertex indexing.
+- Extended the camera far plane for landscape-scale views.
+
+The terrain mesh is currently generated up front; background chunk streaming,
+camera-centred terrain regeneration, and terrain collision matching the full
+river/lake basin function are still future work. The LOD is per-sector index
+decimation, and the culling operates on terrain sectors; individual vegetation
+and prop culling has not yet been added.
