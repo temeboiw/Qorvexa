@@ -1167,9 +1167,12 @@ struct VulkanRenderer::Impl {
         window = &target_window;
         if(texture_streamer.Start()) {
             const std::filesystem::path texture_directory{"assets/textures"};
-            if(std::filesystem::exists(texture_directory)) {
-                for(const auto& entry:std::filesystem::directory_iterator(texture_directory)) {
-                    if(entry.is_regular_file() && entry.path().extension()==".ppm")
+            std::error_code texture_fs_error;
+            if(std::filesystem::exists(texture_directory,texture_fs_error) && !texture_fs_error) {
+                for(const auto& entry:std::filesystem::directory_iterator(texture_directory,texture_fs_error)) {
+                    if(texture_fs_error) break;
+                    if(entry.is_regular_file(texture_fs_error) && !texture_fs_error &&
+                       entry.path().extension()==".ppm")
                         texture_streamer.Request(entry.path().string());
                 }
             }
