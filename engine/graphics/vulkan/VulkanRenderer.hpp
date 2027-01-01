@@ -16,6 +16,8 @@ public:
 
     bool Initialize(Window& window);
     bool DrawFrame(float delta_time);
+    void SetFieldOfView(float degrees) noexcept;
+    [[nodiscard]] float GetFieldOfView() const noexcept;
     void Shutdown();
 
     [[nodiscard]] bool IsInitialized() const noexcept;
