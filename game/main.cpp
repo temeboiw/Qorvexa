@@ -89,7 +89,7 @@ int main()
 {
     Qorvexa::EngineConfig config;
     config.application_name = "Qorvexa Core";
-    config.version = "0.2.0";
+    config.version = "0.3.0";
 
     Qorvexa::Engine engine;
 
