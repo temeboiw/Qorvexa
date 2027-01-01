@@ -1400,9 +1400,10 @@ struct VulkanRenderer::Impl {
 
         struct CityStyle { float x; float z; int blocks; float spacing; int kind; };
         const CityStyle cities[] = {
-            {0.0f, 0.0f, 17, 310.0f, 0},
-            {-24500.0f, 18500.0f, 15, 285.0f, 1},
-            {31500.0f, -24500.0f, 15, 300.0f, 2}
+            // Human-scale blocks: approximately 100-115 m between streets.
+            {0.0f, 0.0f, 17, 115.0f, 0},
+            {-24500.0f, 18500.0f, 15, 105.0f, 1},
+            {31500.0f, -24500.0f, 15, 110.0f, 2}
         };
         auto make_instance = [](float cx,float cy,float cz,float sx,float sy,float sz,
                                 const std::array<float,3>& colour) {
@@ -1433,15 +1434,15 @@ struct VulkanRenderer::Impl {
                     const float end=std::min(along+road_segment,cityHalf);
                     const float yx0=terrain_height(roadX,city.z+along)+0.65f;
                     const float yx1=terrain_height(roadX,city.z+end)+0.65f;
-                    add_quad({roadX-14.0f,yx0,city.z+along},
-                             {roadX+14.0f,yx0,city.z+along},
+                    add_quad({roadX-7.5f,yx0,city.z+along},
+                             {roadX+7.5f,yx0,city.z+along},
                              {roadX+14.0f,yx1,city.z+end},
                              {roadX-14.0f,yx1,city.z+end},asphalt);
                     const float yz0=terrain_height(city.x+along,roadZ)+0.65f;
                     const float yz1=terrain_height(city.x+end,roadZ)+0.65f;
-                    add_quad({city.x+along,yz0,roadZ-14.0f},
+                    add_quad({city.x+along,yz0,roadZ-7.5f},
                              {city.x+end,yz1,roadZ-14.0f},
-                             {city.x+end,yz1,roadZ+14.0f},
+                             {city.x+end,yz1,roadZ+7.5f},
                              {city.x+along,yz0,roadZ+14.0f},asphalt);
                 }
             }
@@ -1452,11 +1453,11 @@ struct VulkanRenderer::Impl {
                     CityChunkDraw chunk{};
                     chunk.center={
                         city.x+(static_cast<float>(gx0)+1.5f)*city.spacing,
-                        120.0f,
+                        48.0f,
                         city.z+(static_cast<float>(gz0)+1.5f)*city.spacing
                     };
                     const float half_extent=2.65f*city.spacing;
-                    chunk.radius=std::sqrt(2.0f*half_extent*half_extent+190.0f*190.0f)+35.0f;
+                    chunk.radius=std::sqrt(2.0f*half_extent*half_extent+105.0f*105.0f)+25.0f;
                     chunk.first_all=static_cast<std::uint32_t>(building_instances.size());
                     std::vector<InstanceData> far_instances;
 
@@ -1469,13 +1470,18 @@ struct VulkanRenderer::Impl {
                                 (gz-17)*78.233f+city.kind*19.19f);
                             const float variation=seed-std::floor(seed);
                             const float radial=std::sqrt(static_cast<float>(gx*gx+gz*gz));
-                            float height=10.0f+variation*19.0f;
-                            if(city.kind==0 && radial<4.2f) height=48.0f+variation*185.0f;
-                            else if(city.kind==1 && radial<3.0f) height=32.0f+variation*105.0f;
-                            else if(city.kind==2 && radial<2.5f) height=25.0f+variation*82.0f;
-                            else if(radial<6.0f) height+=variation*42.0f;
-                            const float width=city.spacing*(0.72f+variation*0.08f);
-                            const float depth=city.spacing*(0.72f+(1.0f-variation)*0.08f);
+                            // Low-rise neighbourhoods, with only a small downtown core.
+                            float height=7.0f+variation*15.0f;
+                            if(city.kind==0 && radial<3.2f)
+                                height=28.0f+variation*62.0f;
+                            else if(city.kind==1 && radial<2.4f)
+                                height=20.0f+variation*40.0f;
+                            else if(city.kind==2 && radial<2.0f)
+                                height=17.0f+variation*32.0f;
+                            else if(radial<5.5f)
+                                height+=variation*13.0f;
+                            const float width=city.spacing*(0.52f+variation*0.10f);
+                            const float depth=city.spacing*(0.52f+(1.0f-variation)*0.10f);
                             const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
                             const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
                             const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
@@ -1498,8 +1504,8 @@ struct VulkanRenderer::Impl {
                     chunk.count_far=static_cast<std::uint32_t>(far_instances.size());
                     chunk.proxy_instance=static_cast<std::uint32_t>(building_instances.size());
                     building_instances.push_back(make_instance(
-                        chunk.center[0],150.0f,chunk.center[2],
-                        city.spacing*5.4f,300.0f,city.spacing*5.4f,
+                        chunk.center[0],70.0f,chunk.center[2],
+                        city.spacing*5.4f,140.0f,city.spacing*5.4f,
                         {1.0f,1.0f,1.0f}));
                     city_chunks.push_back(chunk);
                 }
