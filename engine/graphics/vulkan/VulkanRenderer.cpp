@@ -1816,7 +1816,7 @@ struct VulkanRenderer::Impl {
 
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
         elapsed_time += dt;
-        SimulateWind(dt);
+        // Palm deformation is evaluated coherently in the vertex shader.\n        // Avoid the old per-triangle spring network, which could pull duplicated\n        // leaflet vertices apart and create visible tearing.
         rotation += dt * 0.9f;
 
         camera_yaw += window.ConsumeMouseDeltaX() * camera_config.look_sensitivity;
