@@ -1153,6 +1153,9 @@ struct VulkanRenderer::Impl {
             const float crown_x=root_x+lean_x;
             const float crown_y=0.50f+trunk_height;
             const float crown_z=root_z+lean_z;
+            // All vertices of each foliage triangle share a flutter phase,
+            // keeping individual leaflets coherent instead of shearing them apart.
+            const std::size_t foliage_vertex_start = vertices.size();
             constexpr int fronds=11;
             for(int frond=0;frond<fronds;++frond) {
                 const float angle=phase+6.28318530718f*frond/fronds;
@@ -1246,10 +1249,14 @@ struct VulkanRenderer::Impl {
                 const bool is_leaf =
                     vertex.color[1] > vertex.color[0] * 1.08f &&
                     vertex.color[1] > vertex.color[2] * 1.08f;
-                const float vertex_phase =
-                    std::sin(vertex.position[0] * 17.13f +
-                             vertex.position[2] * 29.71f +
-                             static_cast<float>(vertex_index) * 0.173f);
+                const std::size_t foliage_triangle =
+                    vertex_index >= foliage_vertex_start
+                        ? (vertex_index - foliage_vertex_start) / 3u
+                        : 0u;
+                const float vertex_phase = is_leaf
+                    ? std::sin(static_cast<float>(foliage_triangle) * 1.731f +
+                               phase * 2.17f)
+                    : 0.0f;
                 vertex.wind[0] = std::clamp(normalized_height, 0.0f, 1.0f);
                 vertex.wind[1] = phase;
                 vertex.wind[2] = is_leaf ? 1.0f : 0.0f;
