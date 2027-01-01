@@ -240,9 +240,11 @@ The current view vector is approximate and the sun direction is fixed.
   a warmer horizon, solar aureole and directional radial sun streaks.
 - A direction-based skybox atmosphere with a deeper Rayleigh-blue zenith,
   pale horizon and a subtle ozone scattering band.
+- Camera-following sky dome with no visible parallax while walking.
 - Volumetric cumulus ray-marched through a curved atmospheric shell at
-  approximately 1.8–4.4 km altitude, with 3D billow noise, eroded edges,
-  top lighting, shaded bases and forward sunlight scattering.
+  approximately 1.8–4.4 km altitude, with animated 3D wind advection.
+- Time-based palm wind deformation: trunk and crown sway, frond bending,
+  and independently phased leaflet flutter with secondary cross-wind motion.
 - Added distance-dependent atmospheric perspective and warm sunlight haze
   over the island and ocean.
 - Preserved the existing Vulkan pipeline, island geometry, palms, camera,
