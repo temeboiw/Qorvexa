@@ -1525,7 +1525,7 @@ struct VulkanRenderer::Impl {
                        flight_button_first[0],flight_button_count[0]);
         add_hud_circle(0.82f, -0.43f, 0.075f, {0.18f,0.78f,0.43f},
                        flight_button_first[1],flight_button_count[1]);
-        add_hud_circle(0.82f, -0.78f, 0.075f, {0.90f,0.40f,0.16f},
+        add_hud_circle(0.93f, -0.78f, 0.075f, {0.90f,0.40f,0.16f},
                        flight_button_first[2],flight_button_count[2]);
         add_hud_circle(0.57f, -0.78f, 0.075f, {0.78f,0.68f,0.18f},
                        flight_button_first[3],flight_button_count[3]);
@@ -2207,7 +2207,7 @@ struct VulkanRenderer::Impl {
         vkCmdDrawIndexed(command, joystick_thumb_index_count, 1,
                          joystick_thumb_first_index, 0, 0);
         for(std::size_t button=0;button<flight_button_first.size();++button) {
-            const Mat4 button_transform=Identity();
+            const Mat4 button_transform=Translation(0.0f,0.0f,0.0f);
             const PushConstants button_push{
                 button_transform,
                 {camera_position[0],camera_position[1],
