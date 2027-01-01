@@ -4,14 +4,15 @@ Qorvexa is a code-driven, cross-platform game engine written in C++23.
 
 ## Target platforms
 
-- Windows
-- Linux
-- Android (native window backend planned)
+- Linux desktop (X11): native window and Vulkan graphics backend.
+- Windows: native Win32 window; Vulkan presentation backend is pending.
+- Android: native Android window and Vulkan backend are pending.
 
-## Planned graphics backends
+## Graphics
 
-- Vulkan
-- WebGPU
+- Vulkan is the first native graphics backend.
+- WebGPU is planned as an additional backend.
+- The current Vulkan demo renders a depth-tested, continuously rotating rainbow cube.
 
 ## Scripting
 
@@ -37,61 +38,84 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 
 ### Core V2 — Time System
 
-- [x] Dedicated monotonic time module.
+- [x] Monotonic time module.
 - [x] Delta time measurement.
 - [x] Total application runtime.
-- [x] Frame counter.
-- [x] FPS sampling.
+- [x] Frame counter and FPS sampling.
 - [x] Average FPS reported at shutdown.
-
-### Performance test
-
-- [x] Unlimited-FPS loop with frame pacing disabled.
-- [x] Frame count and average FPS reported at shutdown.
 
 ### Core V3 — Native Window System
 
-- [x] Native Linux window using X11.
-- [x] Native Windows window using Win32.
-- [x] Configurable title and initial dimensions.
-- [x] Window close event handling.
-- [x] Q and Escape keyboard shutdown.
+- [x] Native Linux X11 window.
+- [x] Native Windows Win32 window.
+- [x] Configurable title and dimensions.
+- [x] Window close and keyboard shutdown.
 - [x] Window resize tracking.
-- [x] Window presentation integrated with the engine loop.
-- [x] Basic visible window content for platform verification.
-- [ ] Android native window backend.
-- [ ] Dedicated input system.
-- [ ] Vulkan and WebGPU rendering backends.
+- [x] Native handles exposed to graphics backends.
 
-## Build requirements
+### Graphics V1 — Vulkan
 
-All platforms:
+- [x] Vulkan instance creation.
+- [x] Xlib presentation surface.
+- [x] Physical-device selection.
+- [x] Logical device and graphics/present queues.
+- [x] Swapchain and image views.
+- [x] Depth buffer.
+- [x] Graphics pipeline and SPIR-V shaders.
+- [x] Vertex and index buffers.
+- [x] Frame synchronization.
+- [x] Animated, depth-tested rainbow cube.
+- [ ] Swapchain recreation on window resize.
+- [ ] Android Vulkan surface backend.
+- [ ] Windows Vulkan surface backend.
+- [ ] Separate renderer abstraction for Vulkan and WebGPU.
 
-- CMake 3.20 or newer.
-- A C++23-compatible compiler.
+## Linux build requirements
 
-Linux additionally:
-
-- X11 development headers and libraries.
-
-Ubuntu/Debian dependency installation:
+On Ubuntu/Debian:
 
 ```bash
 sudo apt update
-sudo apt install -y build-essential cmake libx11-dev
+sudo apt install -y build-essential cmake libx11-dev libvulkan-dev mesa-vulkan-drivers vulkan-tools glslc
 ```
+
+The Vulkan loader needs a working Vulkan ICD. Mesa's software Vulkan driver (lavapipe) can provide a fallback when a hardware driver is unavailable. Actual GPU acceleration depends on the Vulkan driver exposed to the Linux environment.
 
 Configure and build:
 
 ```bash
 cmake -S . -B build
-cmake --build build -j
+cmake --build build -j8
 ```
 
-Run on Linux:
+Run:
 
 ```bash
 ./build/Qorvexa
 ```
 
-The native window can be closed using its window-manager close button, Q, or Escape.
+The Linux build creates an X11 window and presents the animated rainbow cube through Vulkan. Close the window or press Q / Escape to exit.
+
+## Termux:X11 testing
+
+Start the existing Termux:X11 server from the Termux app, then enter Ubuntu with shared temporary storage:
+
+```bash
+proot-distro login ubuntu --shared-tmp
+```
+
+Inside Ubuntu:
+
+```bash
+export DISPLAY=:0
+```
+
+Then install the Linux build dependencies and build using the commands above.
+
+If Vulkan reports that no compatible physical device or presentation surface is available, inspect the Vulkan environment with:
+
+```bash
+vulkaninfo --summary
+```
+
+A visible X11 window alone does not guarantee that the Vulkan loader can access a Vulkan device or a compatible X11 presentation driver.
