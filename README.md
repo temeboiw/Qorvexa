@@ -35,7 +35,6 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 - [x] Core logging.
 - [x] Continuous application loop.
 - [x] Keyboard shutdown using Q.
-- [x] Basic 60 Hz frame pacing.
 
 ### Core V2 — Time System
 
@@ -45,6 +44,12 @@ It will use C++-inspired syntax and ahead-of-time native compilation.
 - [x] Frame counter.
 - [x] Frames-per-second sampling.
 - [x] Engine accessors for timing information.
+- [x] Average FPS reported at shutdown.
+
+### Performance test
+
+- [x] Unlimited-FPS loop with frame pacing disabled.
+- [x] Frame count and average FPS reported at shutdown.
 
 ### Not implemented yet
 
@@ -75,4 +80,4 @@ Run on Linux:
 ./build/Qorvexa
 ```
 
-Press `Q` to shut down the application.
+Press `Q` to shut down the application. The current performance test runs without a frame-rate cap.
