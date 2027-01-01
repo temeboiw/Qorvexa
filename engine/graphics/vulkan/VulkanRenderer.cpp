@@ -1262,46 +1262,9 @@ struct VulkanRenderer::Impl {
             }
         }
 
-        // A true spherical sun mesh with a bright core and a warm, softly
-        // graduated outer surface. The atmospheric halo is separate geometry.
-        auto add_uv_sphere = [&](float cx,float cy,float cz,float radius,
-                                 int rings,int segments,
-                                 const std::array<float,3>& core,
-                                 const std::array<float,3>& edge) {
-            const auto base=static_cast<std::uint16_t>(vertices.size());
-            for(int ring=0;ring<=rings;++ring) {
-                const float v=static_cast<float>(ring)/rings;
-                const float latitude=(v-0.5f)*3.14159265359f;
-                const float ring_radius=std::cos(latitude);
-                for(int segment=0;segment<=segments;++segment) {
-                    const float u=static_cast<float>(segment)/segments;
-                    const float longitude=u*6.28318530718f;
-                    const float blend=0.25f+0.75f*std::pow(std::abs(std::sin(latitude)),0.7f);
-                    const std::array<float,3> color{
-                        core[0]*(1.0f-blend)+edge[0]*blend,
-                        core[1]*(1.0f-blend)+edge[1]*blend,
-                        core[2]*(1.0f-blend)+edge[2]*blend};
-                    vertices.push_back({{
-                        cx+radius*ring_radius*std::cos(longitude),
-                        cy+radius*std::sin(latitude),
-                        cz+radius*ring_radius*std::sin(longitude)},
-                        {color[0],color[1],color[2]}});
-                }
-            }
-            for(int ring=0;ring<rings;++ring) {
-                for(int segment=0;segment<segments;++segment) {
-                    const auto a=static_cast<std::uint16_t>(base+ring*(segments+1)+segment);
-                    const auto b=static_cast<std::uint16_t>(a+1);
-                    const auto e=static_cast<std::uint16_t>(a+segments+1);
-                    const auto d=static_cast<std::uint16_t>(e+1);
-                    indices.insert(indices.end(),{a,b,d,a,d,e});
-                }
-            }
-        };
-        add_uv_sphere(-38.0f,48.0f,-72.0f,5.2f,20,32,
-                      {1.0f,0.98f,0.78f},{1.0f,0.70f,0.24f});
-        add_uv_sphere(-38.0f,48.0f,-72.0f,7.2f,16,32,
-                      {1.0f,0.82f,0.42f},{1.0f,0.55f,0.16f});
+        // The solar disc is shaded directly on the sky dome using its real
+        // angular diameter and a procedural photosphere. No nearby 3D sun
+        // sphere is placed inside the atmosphere shell.
 
         world_index_count = static_cast<std::uint32_t>(indices.size())-world_first_index;
 
