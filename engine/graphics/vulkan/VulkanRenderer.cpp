@@ -24,6 +24,8 @@ namespace {
 struct Vertex {
     float position[3];
     float color[3];
+    float normal[3]{0.0f, 1.0f, 0.0f};
+    float material[3]{0.82f, 0.0f, 0.0f};
 };
 
 constexpr std::array<Vertex, 8> CubeVertices{{
@@ -297,9 +299,9 @@ struct VulkanRenderer::Impl {
     {
         VkApplicationInfo application{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         application.pApplicationName = "Qorvexa";
-        application.applicationVersion = VK_MAKE_VERSION(0, 5, 0);
+        application.applicationVersion = VK_MAKE_VERSION(0, 6, 0);
         application.pEngineName = "Qorvexa Engine";
-        application.engineVersion = VK_MAKE_VERSION(0, 5, 0);
+        application.engineVersion = VK_MAKE_VERSION(0, 6, 0);
         application.apiVersion = VK_API_VERSION_1_0;
 
         const std::array<const char*, 2> extensions{{
@@ -781,11 +783,15 @@ struct VulkanRenderer::Impl {
         binding.stride = sizeof(Vertex);
         binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-        std::array<VkVertexInputAttributeDescription, 2> attributes{};
+        std::array<VkVertexInputAttributeDescription, 4> attributes{};
         attributes[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT,
                          static_cast<std::uint32_t>(offsetof(Vertex, position))};
         attributes[1] = {1, 0, VK_FORMAT_R32G32B32_SFLOAT,
                          static_cast<std::uint32_t>(offsetof(Vertex, color))};
+        attributes[2] = {2, 0, VK_FORMAT_R32G32B32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(Vertex, normal))};
+        attributes[3] = {3, 0, VK_FORMAT_R32G32B32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(Vertex, material))};
 
         VkPipelineVertexInputStateCreateInfo vertex_input{
             VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
@@ -1277,6 +1283,7 @@ struct VulkanRenderer::Impl {
         world_index_count = static_cast<std::uint32_t>(indices.size())-world_first_index;
 
         // Screen-space joystick base and thumb, rendered as a small HUD overlay.
+        const std::size_t hud_vertex_start = vertices.size();
         auto add_hud_circle = [&](float center_x, float center_y, float radius,
                                   const std::array<float, 3>& color,
                                   std::uint32_t& first, std::uint32_t& count) {
@@ -1302,6 +1309,46 @@ struct VulkanRenderer::Impl {
         add_hud_circle(0.0f, 0.0f, 0.065f, {0.35f,0.72f,1.0f},
                        joystick_thumb_first_index, joystick_thumb_index_count);
 
+        std::vector<std::array<float, 3>> normal_accum(vertices.size(), {0.0f, 0.0f, 0.0f});
+        for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+            const std::uint16_t ia = indices[i], ib = indices[i + 1], ic = indices[i + 2];
+            const auto& a = vertices[ia].position;
+            const auto& b = vertices[ib].position;
+            const auto& c = vertices[ic].position;
+            const std::array<float, 3> ab{b[0]-a[0], b[1]-a[1], b[2]-a[2]};
+            const std::array<float, 3> ac{c[0]-a[0], c[1]-a[1], c[2]-a[2]};
+            const auto n = Cross3(ab, ac);
+            for (std::uint16_t index : {ia, ib, ic}) {
+                normal_accum[index][0] += n[0];
+                normal_accum[index][1] += n[1];
+                normal_accum[index][2] += n[2];
+            }
+        }
+
+        for (std::size_t i = 0; i < vertices.size(); ++i) {
+            const auto n = Normalize3(normal_accum[i]);
+            vertices[i].normal[0] = n[0];
+            vertices[i].normal[1] = n[1];
+            vertices[i].normal[2] = n[2];
+            const float x=vertices[i].position[0], y=vertices[i].position[1], z=vertices[i].position[2];
+            const float r=vertices[i].color[0], g=vertices[i].color[1], b=vertices[i].color[2];
+            float roughness=0.84f, metallic=0.0f, emissive=0.0f;
+            if (x*x+y*y+z*z > 6400.0f || i >= hud_vertex_start) {
+                emissive=1.0f; roughness=1.0f;
+            } else if (std::abs(y+0.28f)<0.002f && b>g) {
+                roughness=0.16f; metallic=0.025f;
+            } else if (g>r*1.08f && g>b*1.08f) {
+                roughness=0.91f;
+            } else if (r>g*1.12f && g>b*1.10f) {
+                roughness=0.88f;
+            } else {
+                roughness=0.76f;
+            }
+            vertices[i].material[0]=roughness;
+            vertices[i].material[1]=metallic;
+            vertices[i].material[2]=emissive;
+        }
+
         if (!CreateBuffer(
                 vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 vertices.data(), vertex_buffer, vertex_memory) ||
@@ -1315,7 +1362,7 @@ struct VulkanRenderer::Impl {
         }
 
         initialized = true;
-        Logger::Info("Tropical island, palm trees, atmospheric sky dome, spherical sun, gravity, and rainbow cube ready.");
+        Logger::Info("PBR material pipeline, lit tropical island, palms, sky, sun, gravity, and camera ready.");
         return true;
     }
 
