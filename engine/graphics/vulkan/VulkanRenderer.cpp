@@ -1,4 +1,5 @@
 #include "graphics/vulkan/VulkanRenderer.hpp"
+#include "graphics/vulkan/TextureStreamer.hpp"
 
 #define VK_USE_PLATFORM_XLIB_KHR
 #include <vulkan/vulkan.h>
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <cstring>
 #include <fstream>
+#include <filesystem>
 #include <cstdlib>
 #include <cerrno>
 #include <fcntl.h>
@@ -344,6 +346,7 @@ struct VulkanRenderer::Impl {
     VkDeviceMemory instance_memory = VK_NULL_HANDLE;
     VkPipeline occlusion_pipeline = VK_NULL_HANDLE;
     VkQueryPool city_occlusion_queries = VK_NULL_HANDLE;
+    TextureStreamer texture_streamer{32u*1024u*1024u};
     std::vector<CityChunkDraw> city_chunks;
     std::vector<VkBool32> city_occlusion_visible;
     std::vector<VkBool32> city_query_pending;
@@ -1162,6 +1165,18 @@ struct VulkanRenderer::Impl {
     bool Initialize(Window& target_window)
     {
         window = &target_window;
+        if(texture_streamer.Start()) {
+            const std::filesystem::path texture_directory{"assets/textures"};
+            if(std::filesystem::exists(texture_directory)) {
+                for(const auto& entry:std::filesystem::directory_iterator(texture_directory)) {
+                    if(entry.is_regular_file() && entry.path().extension()==".ppm")
+                        texture_streamer.Request(entry.path().string());
+                }
+            }
+            Logger::Info("Async PPM texture decode queue ready (32 MiB CPU staging budget).");
+        } else {
+            Logger::Warning("Texture streaming worker could not start; synchronous asset loading remains available.");
+        }
 #ifdef __linux__
         if (mkfifo(teleport_pipe_path, 0600) != 0 && errno != EEXIST) {
             Logger::Warning("Could not create teleport FIFO; shell teleport commands are unavailable.");
@@ -2599,6 +2614,7 @@ struct VulkanRenderer::Impl {
     void Shutdown()
     {
 #ifdef __linux__
+        texture_streamer.Stop();
         if (teleport_pipe_fd >= 0) {
             close(teleport_pipe_fd);
             teleport_pipe_fd = -1;
