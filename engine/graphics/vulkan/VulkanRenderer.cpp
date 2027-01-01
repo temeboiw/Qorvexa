@@ -351,6 +351,7 @@ struct VulkanRenderer::Impl {
     std::vector<VkBool32> city_occlusion_visible;
     std::vector<VkBool32> city_query_pending;
     bool occlusion_has_frame = false;
+    bool occlusion_queries_supported = false;
     std::uint32_t building_first_index = 0;
     std::uint32_t building_index_count = 0;
     std::uint64_t world_memory_budget = 0;
@@ -553,7 +554,11 @@ struct VulkanRenderer::Impl {
         }
 
         const char* extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+        VkPhysicalDeviceFeatures available_features{};
+        vkGetPhysicalDeviceFeatures(physical_device,&available_features);
         VkPhysicalDeviceFeatures features{};
+        features.occlusionQuery=available_features.occlusionQuery;
+        occlusion_queries_supported=features.occlusionQuery==VK_TRUE;
         VkDeviceCreateInfo create{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         create.queueCreateInfoCount =
             static_cast<std::uint32_t>(queue_infos.size());
@@ -2039,7 +2044,7 @@ struct VulkanRenderer::Impl {
             Logger::Error("Vulkan renderer resource creation failed.");
             return false;
         }
-        if(!city_chunks.empty()) {
+        if(!city_chunks.empty() && occlusion_queries_supported) {
             VkQueryPoolCreateInfo query_create{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
             query_create.queryType=VK_QUERY_TYPE_OCCLUSION;
             query_create.queryCount=static_cast<std::uint32_t>(city_chunks.size());
@@ -2049,10 +2054,12 @@ struct VulkanRenderer::Impl {
                 city_occlusion_visible.assign(city_chunks.size(),VK_TRUE);
                 city_query_pending.assign(city_chunks.size(),VK_FALSE);
             }
+        } else if(!city_chunks.empty()) {
+            Logger::Warning("This Vulkan device does not support occlusion queries; city rendering will use frustum culling and distance LOD only.");
         }
 
         initialized = true;
-        Logger::Info("Qorvexa Leonida-scale island, cities, river, lakes, procedural terrain, sky, distant Sun, gravity, and camera ready.");
+        Logger::Info("Qorvexa Leonida-scale island, chunked cities, instanced buildings, terrain LOD, and camera ready.");
         return true;
     }
 
