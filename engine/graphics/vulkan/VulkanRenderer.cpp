@@ -1435,11 +1435,14 @@ struct VulkanRenderer::Impl {
             {31500.0f, -24500.0f, 15, 110.0f, 2}
         };
         auto make_instance = [](float cx,float cy,float cz,float sx,float sy,float sz,
-                                const std::array<float,3>& colour) {
+                                 const std::array<float,3>& colour,float yaw=0.0f) {
             InstanceData instance{};
-            instance.transform[0]=sx;
+            const float cs=std::cos(yaw), sn=std::sin(yaw);
+            instance.transform[0]=cs*sx;
+            instance.transform[2]=-sn*sx;
             instance.transform[5]=sy;
-            instance.transform[10]=sz;
+            instance.transform[8]=sn*sz;
+            instance.transform[10]=cs*sz;
             instance.transform[12]=cx;
             instance.transform[13]=cy;
             instance.transform[14]=cz;
@@ -1523,11 +1526,14 @@ struct VulkanRenderer::Impl {
                     for(int gz=gz0;gz<std::min(gz0+chunk_lots,half+1);++gz) {
                         for(int gx=gx0;gx<std::min(gx0+chunk_lots,half+1);++gx) {
                             if(city.kind==0 && std::abs(gx)<=1 && std::abs(gz)<=1) continue;
-                            const float lotX=city.x+gx*city.spacing;
-                            const float lotZ=city.z+gz*city.spacing;
                             const float seed=std::sin((gx+31)*12.9898f+
                                 (gz-17)*78.233f+city.kind*19.19f);
                             const float variation=seed-std::floor(seed);
+                            const float offsetX=(variation-0.5f)*city.spacing*0.22f;
+                            const float offsetZ=(std::sin(seed*41.7f)-0.5f)*city.spacing*0.22f;
+                            const float lotX=city.x+gx*city.spacing+offsetX;
+                            const float lotZ=city.z+gz*city.spacing+offsetZ;
+                            const float building_yaw=(variation-0.5f)*0.34f;
                             const float radial=std::sqrt(static_cast<float>(gx*gx+gz*gz));
                             // Human-scale city: predominantly 2-5 storeys.
                             // A few mid-rise landmarks form a restrained downtown,
@@ -1553,7 +1559,8 @@ struct VulkanRenderer::Impl {
                                 : (variation<0.5f?paletteA:paletteC);
                             const float ground=terrain_height(lotX,lotZ)+0.35f;
                             const InstanceData building=make_instance(
-                                lotX,ground+height*0.5f,lotZ,width,height,depth,palette);
+                                lotX,ground+height*0.5f,lotZ,width,height,depth,palette,
+                                building_yaw);
                             building_instances.push_back(building);
                             if(height>=40.0f) far_instances.push_back(building);
                         }
