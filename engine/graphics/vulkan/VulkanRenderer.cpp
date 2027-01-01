@@ -1513,7 +1513,7 @@ struct VulkanRenderer::Impl {
         };
         add_hud_circle(-0.78f, -0.72f, 0.17f, {0.12f,0.19f,0.28f},
                        joystick_base_first_index, joystick_base_index_count);
-        add_hud_circle(0.0f, 0.0f, 0.065f, {0.35f,0.72f,1.0f},
+        add_hud_circle(0.0f, 0.0f, 0.065f, {0.35f,0.72f,0.78f},
                        joystick_thumb_first_index, joystick_thumb_index_count);
 
         std::vector<std::array<float, 3>> normal_accum(vertices.size(), {0.0f, 0.0f, 0.0f});
