@@ -132,8 +132,17 @@ vec3 renderVolumetricClouds(
         planetRadiusKm + pushData.cameraTime.y * 0.001,
         pushData.cameraTime.z * 0.001
     );
-    float originProjection = dot(rayOrigin, direction);
+    const float innerRadius = planetRadiusKm + cloudBaseKm;
+    float cameraRadius = length(rayOrigin);
 
+    // From below the cloud deck, downward-facing sky pixels cannot intersect
+    // the near cloud layer: they hit the planet first. Reject them before
+    // sphere intersections, square roots, and the density march.
+    if (cameraRadius < innerRadius && direction.y <= 0.0) {
+        return backgroundSky;
+    }
+
+    float originProjection = dot(rayOrigin, direction);
     float outerRadius = planetRadiusKm + cloudTopKm;
     float outerC = dot(rayOrigin, rayOrigin) - outerRadius * outerRadius;
     float outerDiscriminant =
@@ -147,7 +156,6 @@ vec3 renderVolumetricClouds(
     float outerNear = -originProjection - outerRoot;
     float outerFar = -originProjection + outerRoot;
 
-    float innerRadius = planetRadiusKm + cloudBaseKm;
     float innerC = dot(rayOrigin, rayOrigin) - innerRadius * innerRadius;
     float innerDiscriminant =
         originProjection * originProjection - innerC;
@@ -161,7 +169,6 @@ vec3 renderVolumetricClouds(
     float innerFar = innerDiscriminant >= 0.0
         ? -originProjection + sqrt(innerDiscriminant)
         : -1.0;
-    float cameraRadius = length(rayOrigin);
     bool cameraInsideCloudShell = cameraRadius < innerRadius;
     float marchStart = max(0.0, outerNear);
     float marchEnd = outerFar;
@@ -169,7 +176,6 @@ vec3 renderVolumetricClouds(
     if (cameraInsideCloudShell) {
         // From below the cloud base, upward rays enter at the camera and
         // travel to the outer shell. Downward rays hit the planet first.
-        if (direction.y <= 0.0) return backgroundSky;
         marchStart = 0.0;
     } else if (innerDiscriminant >= 0.0) {
         // From orbit, integrate the NEAR cloud shell, not the far-side exit.
