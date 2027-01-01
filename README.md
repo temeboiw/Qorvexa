@@ -187,7 +187,7 @@ The Vulkan scene now contains:
 - Per-vertex color variation across bark, foliage, sand, grass, and water.
 - Camera gravity and ground-height collision while walking on the island.
 - Falling off the island into the sea triggers a respawn on the island.
-- The rainbow cube remains as a raised rotating graphics test object.
+- The original rotating rainbow-cube graphics test object has been removed from the open-world scene.
 
 Camera controls remain movement and look only. No jump, sprint, crouch, or
 gameplay action buttons have been added. The palm geometry is procedural and
