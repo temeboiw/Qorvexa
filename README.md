@@ -207,3 +207,21 @@ based materials, animated fronds, and wind simulation remain future work.
 This milestone establishes the daytime sky. Physically based atmospheric
 scattering, HDR bloom, volumetric sun rays, directional shadow maps, and
 time-of-day movement are not implemented yet.
+
+
+## Graphics V6 — PBR material and lighting foundation
+
+- Replaced vertex-colour-only shading with a Cook-Torrance microfacet BRDF:
+  GGX normal distribution, Schlick Fresnel and Smith geometry.
+- Added generated mesh normals and per-vertex roughness, metallic and emissive
+  material parameters.
+- Added shared material classification for ocean, sand, foliage, bark, sky,
+  sun and HUD geometry.
+- Added multi-scale procedural surface variation, directional sunlight,
+  hemisphere ambient fill, distance haze and ACES-style tone mapping.
+- Preserved the existing generated island, palms, sun, sky, camera and touch HUD.
+
+This is a procedural PBR foundation, not finished photorealism. High-resolution
+albedo/normal/roughness textures, shadow maps, image-based lighting, HDR bloom,
+true atmospheric scattering and animated foliage remain future renderer work.
+The current view vector is approximate and the sun direction is fixed.
