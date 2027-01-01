@@ -554,11 +554,11 @@ struct VulkanRenderer::Impl {
         }
 
         const char* extension = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
-        VkPhysicalDeviceFeatures available_features{};
-        vkGetPhysicalDeviceFeatures(physical_device,&available_features);
+        // Occlusion queries are core Vulkan functionality. Only precise
+        // occlusion queries are an optional device feature; this renderer
+        // uses the ordinary non-precise query path and enables no optional bit.
         VkPhysicalDeviceFeatures features{};
-        features.occlusionQuery=available_features.occlusionQuery;
-        occlusion_queries_supported=features.occlusionQuery==VK_TRUE;
+        occlusion_queries_supported=true;
         VkDeviceCreateInfo create{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         create.queueCreateInfoCount =
             static_cast<std::uint32_t>(queue_infos.size());
