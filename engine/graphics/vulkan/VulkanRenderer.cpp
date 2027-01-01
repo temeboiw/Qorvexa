@@ -2534,7 +2534,8 @@ struct VulkanRenderer::Impl {
             const float dx=chunk.center[0]-camera_position[0];
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
-            if(dx*dx+dy*dy+dz*dz>400000000.0f) continue;
+            const float chunk_limit=20000.0f+chunk.radius;
+            if(dx*dx+dy*dy+dz*dz>chunk_limit*chunk_limit) continue;
             vkCmdDrawIndexed(command,chunk.index_count,1,chunk.first_index,0,0);
         }
         // The camera-following sky is intentionally always drawn.
@@ -2571,7 +2572,8 @@ struct VulkanRenderer::Impl {
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
             const float distance_squared=dx*dx+dy*dy+dz*dz;
-            if(distance_squared>400000000.0f) continue;
+            const float city_limit=20000.0f+chunk.radius;
+            if(distance_squared>city_limit*city_limit) continue;
             ++visible_city_chunks;
 
             bool was_occluded=false;
