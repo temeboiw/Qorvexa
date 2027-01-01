@@ -412,6 +412,19 @@ void main() {
         if (isSky) {
             vec3 skyDirection = normalize(worldPosition);
             outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);
+        } else if (material.y > 0.5) {
+            // Traffic signals use opposing 18-second phases: green for 8 s,
+            // amber for 2 s, then red for 8 s. The second direction is offset
+            // by 10 seconds so crossing approaches do not show green together.
+            float phaseOffset = material.y > 0.9 ? 10.0 : 0.0;
+            float signalPhase = mod(pushData.cameraTime.w + phaseOffset, 18.0);
+            bool redAspect = albedo.r > 0.7 && albedo.g < 0.25;
+            bool greenAspect = albedo.g > 0.5 && albedo.r < 0.25;
+            bool activeAspect = redAspect ? signalPhase >= 10.0 :
+                (greenAspect ? signalPhase < 8.0 :
+                               (signalPhase >= 8.0 && signalPhase < 10.0));
+            float lampIntensity = activeAspect ? 2.8 : 0.075;
+            outColor = vec4(aces(albedo * lampIntensity),1.0);
         } else {
             outColor = vec4(aces(albedo*1.18),1.0);
         }
