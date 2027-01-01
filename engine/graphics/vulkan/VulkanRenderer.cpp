@@ -26,6 +26,7 @@ struct Vertex {
     float color[3];
     float normal[3]{0.0f, 1.0f, 0.0f};
     float material[3]{0.82f, 0.0f, 0.0f};
+    float wind[4]{0.0f, 0.0f, 0.0f, 0.0f};
 };
 
 constexpr std::array<Vertex, 8> CubeVertices{{
@@ -50,6 +51,11 @@ constexpr std::array<std::uint16_t, 36> CubeIndices{{
 
 struct Mat4 {
     float value[16]{};
+};
+
+struct PushConstants {
+    Mat4 transform{};
+    float camera_time[4]{};
 };
 
 Mat4 Multiply(const Mat4& a, const Mat4& b)
@@ -261,6 +267,7 @@ struct VulkanRenderer::Impl {
     float camera_yaw = 0.0f;
     float camera_pitch = -0.22f;
     float vertical_velocity = 0.0f;
+    float elapsed_time = 0.0f;
     std::uint32_t world_first_index = 0;
     std::uint32_t world_index_count = 0;
     std::uint32_t joystick_base_first_index = 0;
@@ -806,7 +813,7 @@ struct VulkanRenderer::Impl {
         binding.stride = sizeof(Vertex);
         binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
 
-        std::array<VkVertexInputAttributeDescription, 4> attributes{};
+        std::array<VkVertexInputAttributeDescription, 5> attributes{};
         attributes[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT,
                          static_cast<std::uint32_t>(offsetof(Vertex, position))};
         attributes[1] = {1, 0, VK_FORMAT_R32G32B32_SFLOAT,
@@ -815,6 +822,8 @@ struct VulkanRenderer::Impl {
                          static_cast<std::uint32_t>(offsetof(Vertex, normal))};
         attributes[3] = {3, 0, VK_FORMAT_R32G32B32_SFLOAT,
                          static_cast<std::uint32_t>(offsetof(Vertex, material))};
+        attributes[4] = {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(Vertex, wind))};
 
         VkPipelineVertexInputStateCreateInfo vertex_input{
             VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
@@ -870,9 +879,10 @@ struct VulkanRenderer::Impl {
         blend.pAttachments = &blend_attachment;
 
         VkPushConstantRange push_range{};
-        push_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        push_range.stageFlags =
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         push_range.offset = 0;
-        push_range.size = sizeof(Mat4);
+        push_range.size = sizeof(PushConstants);
 
         VkPipelineLayoutCreateInfo layout{
             VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -1108,6 +1118,7 @@ struct VulkanRenderer::Impl {
         // Procedural palms: tapered, subtly curved ring-built trunks with
         // segmented bark, a crown, curved rachises and dozens of tapered leaflets.
         auto add_palm = [&](float root_x,float root_z,float scale,float phase) {
+            const std::size_t palm_vertex_start = vertices.size();
             constexpr int trunk_sides=10;
             constexpr int trunk_steps=12;
             const float trunk_height=5.1f*scale;
@@ -1221,6 +1232,28 @@ struct VulkanRenderer::Impl {
                         indices.insert(indices.end(),{a,b,d,a,d,e});
                     }
                 }
+            }
+
+            // Give every trunk, frond rachis and leaflet a shared tree sway
+            // plus independent flutter metadata for each small leaf segment.
+            for (std::size_t vertex_index = palm_vertex_start;
+                 vertex_index < vertices.size(); ++vertex_index) {
+                Vertex& vertex = vertices[vertex_index];
+                const float normalized_height = std::clamp(
+                    (vertex.position[1] - 0.50f) / trunk_height,
+                    0.0f, 1.25f
+                );
+                const bool is_leaf =
+                    vertex.color[1] > vertex.color[0] * 1.08f &&
+                    vertex.color[1] > vertex.color[2] * 1.08f;
+                const float vertex_phase =
+                    std::sin(vertex.position[0] * 17.13f +
+                             vertex.position[2] * 29.71f +
+                             static_cast<float>(vertex_index) * 0.173f);
+                vertex.wind[0] = std::clamp(normalized_height, 0.0f, 1.0f);
+                vertex.wind[1] = phase;
+                vertex.wind[2] = is_leaf ? 1.0f : 0.0f;
+                vertex.wind[3] = vertex_phase;
             }
         };
 
@@ -1376,6 +1409,7 @@ struct VulkanRenderer::Impl {
         }
 
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
+        elapsed_time += dt;
         rotation += dt * 0.9f;
 
         camera_yaw += window.ConsumeMouseDeltaX() * camera_config.look_sensitivity;
@@ -1471,29 +1505,53 @@ struct VulkanRenderer::Impl {
         vkCmdBindVertexBuffers(command, 0, 1, &vertex_buffer, &offset);
         vkCmdBindIndexBuffer(command, index_buffer, 0, VK_INDEX_TYPE_UINT16);
         const Mat4 grid_transform = Multiply(projection, view);
+        const PushConstants grid_push{
+            grid_transform,
+            {camera_position[0], camera_position[1],
+             camera_position[2], elapsed_time}
+        };
         vkCmdPushConstants(
-            command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
-            0, sizeof(Mat4), &grid_transform);
+            command, pipeline_layout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(PushConstants), &grid_push);
         vkCmdDrawIndexed(command, world_index_count, 1,
                          world_first_index, 0, 0);
+        const PushConstants world_push{
+            transform,
+            {camera_position[0], camera_position[1],
+             camera_position[2], elapsed_time}
+        };
         vkCmdPushConstants(
-            command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
-            0, sizeof(Mat4), &transform);
+            command, pipeline_layout,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+            0, sizeof(PushConstants), &world_push);
         vkCmdDrawIndexed(command, static_cast<std::uint32_t>(CubeIndices.size()),
                          1, 0, 0, 0);
 
         // Joystick HUD is in clip space and therefore independent of the 3D camera.
         Mat4 identity{};
         identity.value[0] = identity.value[5] = identity.value[10] = identity.value[15] = 1.0f;
-        vkCmdPushConstants(command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
-                           0, sizeof(Mat4), &identity);
+        const PushConstants hud_push{
+            identity,
+            {camera_position[0], camera_position[1],
+             camera_position[2], elapsed_time}
+        };
+        vkCmdPushConstants(command, pipeline_layout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(PushConstants), &hud_push);
         vkCmdDrawIndexed(command, joystick_base_index_count, 1,
                          joystick_base_first_index, 0, 0);
         const Mat4 thumb_transform = Translation(
             -0.78f + window.GetTouchMoveX() * 0.10f,
             -0.72f - window.GetTouchMoveY() * 0.10f, 0.0f);
-        vkCmdPushConstants(command, pipeline_layout, VK_SHADER_STAGE_VERTEX_BIT,
-                           0, sizeof(Mat4), &thumb_transform);
+        const PushConstants thumb_push{
+            thumb_transform,
+            {camera_position[0], camera_position[1],
+             camera_position[2], elapsed_time}
+        };
+        vkCmdPushConstants(command, pipeline_layout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(PushConstants), &thumb_push);
         vkCmdDrawIndexed(command, joystick_thumb_index_count, 1,
                          joystick_thumb_first_index, 0, 0);
         vkCmdEndRenderPass(command);
