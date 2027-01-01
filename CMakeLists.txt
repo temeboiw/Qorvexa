@@ -11,8 +11,16 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 add_executable(Qorvexa
     game/main.cpp
+    engine/core/Engine.cpp
+    engine/core/Logger.cpp
 )
 
 target_include_directories(Qorvexa PRIVATE
     engine
 )
+
+if(MSVC)
+    target_compile_options(Qorvexa PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(Qorvexa PRIVATE -Wall -Wextra -Wpedantic)
+endif()
