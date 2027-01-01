@@ -1523,20 +1523,21 @@ struct VulkanRenderer::Impl {
             if(garage) {
                 const float gx0=half_w+0.15f, gx1=half_w+2.95f;
                 const float gy0=ground+0.12f, gy1=ground+2.45f;
-                add_quad(point(gx0-0.13f,gy0-0.10f,front),
-                         point(gx1+0.13f,gy0-0.10f,front),
-                         point(gx1+0.13f,gy1+0.10f,front),
-                         point(gx0-0.13f,gy1+0.10f,front),trim);
-                add_quad(point(gx0,gy0,front-0.045f),
-                         point(gx1,gy0,front-0.045f),
-                         point(gx1,gy1,front-0.045f),
-                         point(gx0,gy1,front-0.045f),{0.70f,0.71f,0.68f});
+                const float garage_front=-2.94f;
+                add_quad(point(gx0-0.13f,gy0-0.10f,garage_front),
+                         point(gx1+0.13f,gy0-0.10f,garage_front),
+                         point(gx1+0.13f,gy1+0.10f,garage_front),
+                         point(gx0-0.13f,gy1+0.10f,garage_front),trim);
+                add_quad(point(gx0,gy0,garage_front-0.045f),
+                         point(gx1,gy0,garage_front-0.045f),
+                         point(gx1,gy1,garage_front-0.045f),
+                         point(gx0,gy1,garage_front-0.045f),{0.70f,0.71f,0.68f});
                 for(int slat=1;slat<6;++slat) {
                     const float sy=gy0+(gy1-gy0)*slat/6.0f;
-                    add_quad(point(gx0,sy,front-0.065f),
-                             point(gx1,sy,front-0.065f),
-                             point(gx1,sy+0.035f,front-0.065f),
-                             point(gx0,sy+0.035f,front-0.065f),
+                    add_quad(point(gx0,sy,garage_front-0.065f),
+                             point(gx1,sy,garage_front-0.065f),
+                             point(gx1,sy+0.035f,garage_front-0.065f),
+                             point(gx0,sy+0.035f,garage_front-0.065f),
                              {0.42f,0.44f,0.43f});
                 }
             }
@@ -1745,7 +1746,7 @@ struct VulkanRenderer::Impl {
                 }
                 // Streetlights sit just outside the sidewalks at regular
                 // intervals. Crossed pole faces keep slim posts visible.
-                for(int sample=24;sample<160;sample+=48) {
+                for(int sample=32;sample<160;sample+=80) {
                     const auto& p=path.points[static_cast<std::size_t>(sample)];
                     const auto& before=path.points[static_cast<std::size_t>(sample-1)];
                     const auto& after=path.points[static_cast<std::size_t>(sample+1)];
@@ -1801,10 +1802,10 @@ struct VulkanRenderer::Impl {
             const float span=cityHalf*0.96f;
             // Seven gently bending avenues in each direction create short,
             // connected blocks instead of three isolated roads.
-            for(int line=-3;line<=3;++line) {
-                const float offset=static_cast<float>(line)*city.spacing*2.0f;
-                const float bend_a=std::sin(static_cast<float>(line)*0.83f+city.kind)*18.0f;
-                const float bend_b=std::cos(static_cast<float>(line)*0.71f+city.kind)*16.0f;
+            for(int line=-6;line<=6;++line) {
+                const float offset=static_cast<float>(line)*city.spacing;
+                const float bend_a=std::sin(static_cast<float>(line)*0.83f+city.kind)*10.0f;
+                const float bend_b=std::cos(static_cast<float>(line)*0.71f+city.kind)*9.0f;
                 const float width=(line==0)?14.0f:(city.kind==1?10.5f:11.5f);
                 add_curved_road({city.x-span,city.z+offset},
                                 {city.x-span*0.34f,city.z+offset+bend_a},
@@ -1929,7 +1930,7 @@ struct VulkanRenderer::Impl {
                                  lights[static_cast<std::size_t>(lamp)]);
                     }
                 };
-                if((junction_index%3u)==0u) {
+                if((junction_index%7u)==0u) {
                     add_signal_unit(junction[0]-radius-1.8f,junction[1]-radius-1.8f);
                     add_signal_unit(junction[0]+radius+1.8f,junction[1]+radius+1.8f);
                 }
@@ -1959,16 +1960,16 @@ struct VulkanRenderer::Impl {
                                     (gz-17)*78.233f+city.kind*19.19f+home*37.719f);
                                 const float variation=base_seed-std::floor(base_seed);
                                 const float offset_x=(home%2==0?-1.0f:1.0f)*
-                                    city.spacing*0.235f+(variation-0.5f)*5.0f;
+                                    city.spacing*0.28f+(variation-0.5f)*2.0f;
                                 const float offset_z=(home<2?-1.0f:1.0f)*
-                                    city.spacing*0.235f+
-                                    (std::sin(base_seed*41.7f)-0.5f)*5.0f;
+                                    city.spacing*0.28f+
+                                    (std::sin(base_seed*41.7f)-0.5f)*2.0f;
                                 const float lot_x=city.x+gx*city.spacing+offset_x;
                                 const float lot_z=city.z+gz*city.spacing+offset_z;
                                 const float nearest_road_x=city.x+
-                                    std::round(static_cast<float>(gx)*0.5f)*2.0f*city.spacing;
+                                    static_cast<float>(gx)*city.spacing;
                                 const float nearest_road_z=city.z+
-                                    std::round(static_cast<float>(gz)*0.5f)*2.0f*city.spacing;
+                                    static_cast<float>(gz)*city.spacing;
                                 const float to_road_x=nearest_road_x-lot_x;
                                 const float to_road_z=nearest_road_z-lot_z;
                                 float yaw=0.0f;
