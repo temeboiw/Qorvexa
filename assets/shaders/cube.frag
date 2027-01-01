@@ -280,7 +280,10 @@ vec3 integrateVolumetricFog(vec3 surfaceColour, vec3 rayOrigin, vec3 rayEnd) {
     if (rayLength < 0.5) return surfaceColour;
 
     vec3 rayDirection = rayVector / rayLength;
-    const int FOG_STEPS = 12;
+    // Four analytic integration samples replace twelve noise-heavy samples.
+    // The altitude profile retains depth fog while a cheap animated wave
+    // provides broad weather variation without eight-corner 3D noise.
+    const int FOG_STEPS = 4;
     float stepLength = rayLength / float(FOG_STEPS);
     float transmittance = 1.0;
     vec3 inScattering = vec3(0.0);
@@ -293,12 +296,11 @@ vec3 integrateVolumetricFog(vec3 surfaceColour, vec3 rayOrigin, vec3 rayEnd) {
         vec3 samplePosition = rayOrigin + rayVector * t;
         float altitude = max(samplePosition.y, 0.0);
         float verticalFalloff = exp(-altitude / 1550.0);
-        vec3 noisePosition = samplePosition * 0.00115 +
-                             vec3(pushData.cameraTime.w * 0.006, 0.0,
-                                  -pushData.cameraTime.w * 0.003);
-        float weatherNoise = noise3(noisePosition);
+        float weatherWave = 0.5 + 0.25 *
+            sin(samplePosition.x * 0.00031 + pushData.cameraTime.w * 0.018) +
+            0.25 * sin(samplePosition.z * 0.00027 - pushData.cameraTime.w * 0.013);
         float density = 0.000075 * verticalFalloff *
-                        (0.72 + 0.56 * weatherNoise);
+                        (0.82 + 0.36 * weatherWave);
         float stepTransmittance = exp(-density * stepLength);
         float stepScattering = transmittance * (1.0 - stepTransmittance);
         inScattering += fogColour * stepScattering;
@@ -415,8 +417,9 @@ void main() {
     vec3 L = SUN_DIRECTION;
     vec3 H = normalize(V+L);
 
-    float detail = noise3(worldPosition*2.4)*0.72 +
-                   noise3(worldPosition*9.0)*0.28;
+    // One medium-scale octave preserves subtle material breakup while
+    // avoiding a second eight-corner 3D noise evaluation per surface pixel.
+    float detail = noise3(worldPosition * 2.4);
     vec3 base = max(
         albedo*(1.0+(detail-0.5)*(rough>0.5?0.075:0.018)),
         vec3(0.0)
