@@ -1494,9 +1494,9 @@ struct VulkanRenderer::Impl {
             {-47400.0f,36500.0f,9,70.0f,3,1,2,"Old Marina"},
 
             // CITY 3: CORAL BAY — low-rise coastal and resort neighbourhoods.
-            {99000.0f,25000.0f,9,70.0f,3,2,0,"Pelican Point"},
-            {98450.0f,25000.0f,9,70.0f,4,2,1,"Seabreeze"},
-            {99550.0f,25000.0f,9,70.0f,2,2,2,"Mariner's Row"},
+            {108000.0f,35000.0f,9,70.0f,3,2,0,"Pelican Point"},
+            {107450.0f,35000.0f,9,70.0f,4,2,1,"Seabreeze"},
+            {108550.0f,35000.0f,9,70.0f,2,2,2,"Mariner's Row"},
 
             // CITY 4: GRAND LEONIDA — the island's largest eight-section city.
             {-30000.0f,-85000.0f,13,74.0f,0,3,0,"Crown District"},
@@ -2031,7 +2031,8 @@ struct VulkanRenderer::Impl {
             }
             constexpr int chunk_lots=4;
             const int home_count=(city.group==1 || city.group==2)?2:
-                ((city.group==0 && city.section==0) || (city.group==3 && city.section==0)?3:3);
+                ((city.group==0 && city.section==0)?4:
+                 ((city.group==3 && city.section!=0)?2:3));
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
                 for(int gx0=-half;gx0<=half;gx0+=chunk_lots) {
                     CityChunkDraw chunk{};
@@ -2049,8 +2050,8 @@ struct VulkanRenderer::Impl {
                         for(int gx=gx0;gx<std::min(gx0+chunk_lots,half+1);++gx) {
                             if(city.kind==0 && std::abs(gx)<=1 && std::abs(gz)<=1) continue;
 
-                            // Each 115 m urban block contains several modest
-                            // detached homes instead of one oversized monolith.
+                            // Compact 62-74 m urban blocks contain a small
+                            // varied group of detached homes, not one monolith.
                             for(int home=0;home<home_count;++home) {
                                 const float base_seed=std::sin((gx+31)*12.9898f+
                                     (gz-17)*78.233f+city.kind*19.19f+
