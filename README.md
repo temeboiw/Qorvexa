@@ -199,10 +199,13 @@ based materials, animated fronds, and wind simulation remain future work.
 
 - Large procedural sky hemisphere with a vertex-color gradient from a lighter
   horizon to a deeper blue zenith.
-- Spherical sun geometry with a warm graduated surface.
+- The Sun is shaded as a distant solar disc directly on the sky dome, rather
+  than as a nearby sphere inside the atmosphere shell.
+- Its apparent angular diameter is approximately 0.53 degrees.
+- Procedural photosphere granulation, convection mottling and limb darkening
+  give the disc an image-like solar surface.
 - Clear color updated to a daytime sky tone.
-- The sun and sky are part of the world mesh and use the existing perspective
-  camera.
+- The sky and solar disc use the existing perspective camera.
 
 This milestone establishes the daytime sky. Physically based atmospheric
 scattering, HDR bloom, volumetric sun rays, directional shadow maps, and
@@ -231,6 +234,8 @@ The current view vector is approximate and the sun direction is fixed.
 
 - Replaced the simple vertex-color sky with a fragment-shaded atmospheric
   scattering model inspired by Rayleigh and Mie scattering.
+- Integrated the Sun into the sky shader as a distant, image-like solar disc
+  with procedural photosphere detail and realistic angular size.
 - Added wavelength-dependent atmospheric transmittance, blue zenith colour,
   a warmer horizon, solar aureole and directional radial sun streaks.
 - Added procedural broken high-cloud formations without texture assets or
