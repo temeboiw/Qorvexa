@@ -1170,16 +1170,6 @@ struct VulkanRenderer::Impl {
                 lake_basin(40500.0f, 17500.0f, 1900.0f, 1500.0f)});
             return 12.0f + broad + hills + detail - basin;
         };
-        const auto lake_contains = [](float x, float z, float cx, float cz,
-                                      float rx, float rz) {
-            const float dx = (x-cx)/rx;
-            const float dz = (z-cz)/rz;
-            return dx*dx + dz*dz < 1.0f;
-        };
-        const auto river_distance_at = [&](float x, float z) {
-            return std::abs(z-river_z(x));
-        };
-
         // Open sea extends beyond the island coastline; the far clip plane
         // is sized for landscape-scale vistas rather than the old tiny diorama.
         const std::array<float,3> ocean_color{0.035f,0.23f,0.31f};
