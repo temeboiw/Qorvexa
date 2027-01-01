@@ -2005,11 +2005,12 @@ struct VulkanRenderer::Impl {
             // then checked against every sampled road segment including its
             // sidewalk clearance. A blocked candidate is skipped, never
             // allowed to place a tower over a carriageway.
+            // Signed clearance from the nearest actual road edge. Width is
+            // evaluated per road; never combine one road's distance with an
+            // unrelated road's maximum width.
             const auto road_clearance=[&](float x,float z) {
-                float nearest=std::numeric_limits<float>::max();
-                float road_half=0.0f;
+                float clearance=std::numeric_limits<float>::max();
                 for(const RoadPath& road:road_paths) {
-                    road_half=std::max(road_half,road.width*0.5f);
                     for(std::size_t i=0;i+1<road.points.size();++i) {
                         const auto& a=road.points[i];
                         const auto& b=road.points[i+1];
@@ -2019,10 +2020,30 @@ struct VulkanRenderer::Impl {
                                                  0.0f,1.0f);
                         const float px=a[0]+t*dx,pz=a[1]+t*dz;
                         const float ex=x-px,ez=z-pz;
-                        nearest=std::min(nearest,std::sqrt(ex*ex+ez*ez));
+                        clearance=std::min(clearance,std::sqrt(ex*ex+ez*ez)-
+                                           road.width*0.5f-3.0f);
                     }
                 }
-                return nearest-road_half-2.45f;
+                return clearance;
+            };
+            const auto find_safe_building_site=[&](float x,float z,float radius,
+                float spacing,float& out_x,float& out_z) {
+                const float required=radius+2.0f;
+                if(road_clearance(x,z)>=required) {
+                    out_x=x; out_z=z; return true;
+                }
+                constexpr std::array<std::array<float,2>,8> offsets{{
+                    {{0.5f,0.5f}},{{0.5f,-0.5f}},{{-0.5f,0.5f}},{{-0.5f,-0.5f}},
+                    {{0.35f,0.5f}},{{-0.35f,0.5f}},{{0.5f,0.35f}},{{0.5f,-0.35f}}
+                }};
+                for(const auto& offset:offsets) {
+                    const float candidate_x=x+offset[0]*spacing;
+                    const float candidate_z=z+offset[1]*spacing;
+                    if(road_clearance(candidate_x,candidate_z)>=required) {
+                        out_x=candidate_x; out_z=candidate_z; return true;
+                    }
+                }
+                return false;
             };
             const auto is_extra_tower_cell=[&](int gx,int gz) {
                 if(city.group==0 && city.section==0) {
@@ -2230,8 +2251,12 @@ struct VulkanRenderer::Impl {
                                      ((gx==-2 && gz==0)?2:
                                       ((gx==0 && gz==2)?3:4)));
                                 const bool union_depository=city.group==3 && slot==0;
-                                const float bx=city.x+static_cast<float>(gx)*city.spacing;
-                                const float bz=city.z+static_cast<float>(gz)*city.spacing;
+                                const float desired_x=city.x+static_cast<float>(gx)*city.spacing;
+                                const float desired_z=city.z+static_cast<float>(gz)*city.spacing;
+                                const float footprint_radius=0.5f*std::sqrt(width*width+depth*depth);
+                                float bx=desired_x,bz=desired_z;
+                                if(!find_safe_building_site(desired_x,desired_z,
+                                    footprint_radius,city.spacing,bx,bz)) continue;
                                 const float ground=terrain_height(bx,bz)+0.45f;
                                 const float height=union_depository?118.0f:
                                     (city.group==3?66.0f+slot*5.5f:
@@ -2374,15 +2399,18 @@ struct VulkanRenderer::Impl {
                                     (city.group==3?8.0f+v*7.0f:
                                      (city.kind==4?5.5f+v*3.0f:
                                       (city.kind==2?7.0f+v*4.0f:10.0f+v*5.0f)));
-                                const float bx=city.x+gx*city.spacing;
-                                const float bz=city.z+gz*city.spacing;
-                                const auto colour=std::array<float,3>{0.70f,0.68f,0.61f};
-                                const auto block=make_instance(
-                                    bx,terrain_height(bx,bz)+h*0.5f+0.35f,bz,
-                                    15.0f, h, 18.0f, colour,
-                                    (v-0.5f)*0.18f);
-                                building_instances.push_back(block);
-                                if(h>=12.0f) far_instances.push_back(block);
+                                const float desired_x=city.x+gx*city.spacing;
+                                const float desired_z=city.z+gz*city.spacing;
+                                float bx=desired_x,bz=desired_z;
+                                if(find_safe_building_site(desired_x,desired_z,
+                                    12.0f,city.spacing,bx,bz)) {
+                                    const auto colour=std::array<float,3>{0.70f,0.68f,0.61f};
+                                    const auto block=make_instance(
+                                        bx,terrain_height(bx,bz)+h*0.5f+0.35f,bz,
+                                        15.0f,h,18.0f,colour,(v-0.5f)*0.18f);
+                                    building_instances.push_back(block);
+                                    if(h>=12.0f) far_instances.push_back(block);
+                                }
                             }
                         }
                     }
