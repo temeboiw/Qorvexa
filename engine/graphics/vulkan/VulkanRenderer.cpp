@@ -1477,18 +1477,20 @@ struct VulkanRenderer::Impl {
         add_palm(7.2f,5.8f,1.10f,2.8f);
         add_palm(0.0f,-10.0f,0.88f,0.7f);
 
-        // Sky dome: a large hemisphere centered on the island. Its vertex
-        // colors transition from a light horizon to a deeper zenith blue.
-        constexpr int sky_rings = 24;
-        constexpr int sky_segments = 96;
+        // Full spherical sky shell follows the camera. A hemisphere leaves
+        // its lower circular edge exposed when flying above the terrain,
+        // which appears as a black ring around the horizon at high altitude.
+        constexpr int sky_rings = 48;
+        constexpr int sky_segments = 128;
         const auto sky_base = static_cast<std::uint32_t>(vertices.size());
         for (int ring=0; ring<=sky_rings; ++ring) {
-            const float elevation = (1.57079632679f * ring) / sky_rings;
+            const float elevation = -1.57079632679f +
+                (3.14159265359f * ring) / sky_rings;
             const float radial = std::cos(elevation);
             const float y = std::sin(elevation);
             for (int segment=0; segment<=sky_segments; ++segment) {
                 const float angle=6.28318530718f*segment/sky_segments;
-                const float horizon=1.0f-y;
+                const float horizon=1.0f-std::abs(y);
                 const std::array<float,3> color{
                     0.20f+0.40f*horizon,
                     0.48f+0.30f*horizon,
