@@ -681,3 +681,27 @@ the other three cities are placed separately across the island.
 This is still procedural city geometry rather than a surveyed real-world map.
 The new island and city layout has not yet been compiled or visually tested
 on the target Mali GPU.
+
+
+## Graphics — Leonida motorway network
+
+- Added a connected divided-highway network linking Solstice City, Grand
+  Leonida, Port Aurora and Coral Bay.
+- Grand Leonida acts as the main motorway hub, with radial expressways to the
+  other cities and a separate coastal connection between Port Aurora and
+  Coral Bay.
+- Each expressway has two lanes in each direction, a landscaped central
+  median, paved shoulders, reflective edge lines and dashed lane separators.
+- Curved route geometry follows the island terrain; selected river-valley
+  crossings use raised, graded bridge decks.
+- Steel guardrails and overhead green guide-sign gantries add highway-scale
+  roadside detail. Sign panels are currently blank geometry; dynamic text and
+  destination arrows require the future font/texture UI system.
+- Motorway lane segments expose directional metadata and a 33.3 m/s speed
+  limit for future traffic simulation.
+- Motorway geometry is included in the existing static-world spatial buckets
+  and camera-frustum/distance culling.
+
+The motorway geometry is procedural and is not yet a complete traffic system:
+AI vehicles, merging/yield behaviour, toll plazas, animated signs, and
+navigation routing are not implemented.
