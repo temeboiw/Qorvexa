@@ -66,6 +66,11 @@ struct PushConstants {
     float camera_time[4]{};
 };
 
+struct InstanceData {
+    float transform[16]{};
+    float color[4]{1.0f,1.0f,1.0f,1.0f};
+};
+
 bool SphereVisibleInClip(const Mat4& matrix,
                          const std::array<float,3>& center,
                          float radius)
@@ -258,6 +263,16 @@ struct VulkanRenderer::Impl {
         float radius = 0.0f;
     };
 
+    struct CityChunkDraw {
+        std::array<float,3> center{};
+        float radius = 0.0f;
+        std::uint32_t first_all = 0;
+        std::uint32_t count_all = 0;
+        std::uint32_t first_far = 0;
+        std::uint32_t count_far = 0;
+        std::uint32_t proxy_instance = 0;
+    };
+
     struct WindNode {
         std::array<float, 3> position{};
         std::array<float, 3> velocity{};
@@ -325,6 +340,16 @@ struct VulkanRenderer::Impl {
     std::vector<std::array<float, 3>> wind_previous_positions;
     VkBuffer index_buffer = VK_NULL_HANDLE;
     VkDeviceMemory index_memory = VK_NULL_HANDLE;
+    VkBuffer instance_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory instance_memory = VK_NULL_HANDLE;
+    VkPipeline occlusion_pipeline = VK_NULL_HANDLE;
+    VkQueryPool city_occlusion_queries = VK_NULL_HANDLE;
+    std::vector<CityChunkDraw> city_chunks;
+    std::vector<VkBool32> city_occlusion_visible;
+    bool occlusion_has_frame = false;
+    std::uint32_t building_first_index = 0;
+    std::uint32_t building_index_count = 0;
+    std::uint64_t world_memory_budget = 0;
 
     VkSemaphore image_available = VK_NULL_HANDLE;
     VkSemaphore render_finished = VK_NULL_HANDLE;
@@ -888,12 +913,15 @@ struct VulkanRenderer::Impl {
             vertex_stage, fragment_stage
         }};
 
-        VkVertexInputBindingDescription binding{};
-        binding.binding = 0;
-        binding.stride = sizeof(Vertex);
-        binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        std::array<VkVertexInputBindingDescription, 2> bindings{};
+        bindings[0].binding = 0;
+        bindings[0].stride = sizeof(Vertex);
+        bindings[0].inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        bindings[1].binding = 1;
+        bindings[1].stride = sizeof(InstanceData);
+        bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
 
-        std::array<VkVertexInputAttributeDescription, 5> attributes{};
+        std::array<VkVertexInputAttributeDescription, 10> attributes{};
         attributes[0] = {0, 0, VK_FORMAT_R32G32B32_SFLOAT,
                          static_cast<std::uint32_t>(offsetof(Vertex, position))};
         attributes[1] = {1, 0, VK_FORMAT_R32G32B32_SFLOAT,
@@ -904,11 +932,21 @@ struct VulkanRenderer::Impl {
                          static_cast<std::uint32_t>(offsetof(Vertex, material))};
         attributes[4] = {4, 0, VK_FORMAT_R32G32B32A32_SFLOAT,
                          static_cast<std::uint32_t>(offsetof(Vertex, wind))};
+        attributes[5] = {5, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(InstanceData, transform))};
+        attributes[6] = {6, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(InstanceData, transform) + 4*sizeof(float))};
+        attributes[7] = {7, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(InstanceData, transform) + 8*sizeof(float))};
+        attributes[8] = {8, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(InstanceData, transform) + 12*sizeof(float))};
+        attributes[9] = {9, 1, VK_FORMAT_R32G32B32A32_SFLOAT,
+                         static_cast<std::uint32_t>(offsetof(InstanceData, color))};
 
         VkPipelineVertexInputStateCreateInfo vertex_input{
             VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        vertex_input.vertexBindingDescriptionCount = 1;
-        vertex_input.pVertexBindingDescriptions = &binding;
+        vertex_input.vertexBindingDescriptionCount = static_cast<std::uint32_t>(bindings.size());
+        vertex_input.pVertexBindingDescriptions = bindings.data();
         vertex_input.vertexAttributeDescriptionCount =
             static_cast<std::uint32_t>(attributes.size());
         vertex_input.pVertexAttributeDescriptions = attributes.data();
@@ -993,12 +1031,24 @@ struct VulkanRenderer::Impl {
 
         const VkResult result = vkCreateGraphicsPipelines(
             device, VK_NULL_HANDLE, 1, &create, nullptr, &pipeline);
+        if (result == VK_SUCCESS) {
+            // Invisible bounding proxies use the same vertex transform but
+            // never write colour or depth. Their samples feed chunk occlusion queries.
+            blend_attachment.colorWriteMask = 0;
+            depth.depthWriteEnable = VK_FALSE;
+            const VkResult query_result = vkCreateGraphicsPipelines(
+                device, VK_NULL_HANDLE, 1, &create, nullptr, &occlusion_pipeline);
+            if (query_result != VK_SUCCESS) {
+                vkDestroyPipeline(device, pipeline, nullptr);
+                pipeline = VK_NULL_HANDLE;
+            }
+        }
 
         vkDestroyShaderModule(device, vertex, nullptr);
         vkDestroyShaderModule(device, fragment, nullptr);
 
-        if (result != VK_SUCCESS) {
-            Logger::Error("Vulkan graphics pipeline creation failed.");
+        if (result != VK_SUCCESS || occlusion_pipeline == VK_NULL_HANDLE) {
+            Logger::Error("Vulkan graphics/occlusion pipeline creation failed.");
             return false;
         }
         return true;
@@ -1321,49 +1371,43 @@ struct VulkanRenderer::Impl {
         add_lake(20500.0f,-13500.0f,2800.0f,3900.0f,4.0f);
         add_lake(40500.0f,17500.0f,1900.0f,1500.0f,4.0f);
 
-        // Leonida-inspired urban regions: three distinct city districts.
-        // Low-poly building blocks have varied heights, footprints and facades;
-        // the gaps between lots form broad streets and avenues.
-        auto add_building = [&](float cx, float cz, float width, float depth,
-                                float height, const std::array<float,3>& colour,
-                                float variation) {
-            const float x0=cx-width*0.5f, x1=cx+width*0.5f;
-            const float z0=cz-depth*0.5f, z1=cz+depth*0.5f;
-            const float y0=terrain_height(cx,cz)+0.35f;
-            const float y1=y0+height;
-            const std::array<float,3> c0{colour[0]*0.78f,colour[1]*0.78f,colour[2]*0.78f};
-            const std::array<float,3> c1{colour[0]*0.92f,colour[1]*0.92f,colour[2]*0.92f};
-            const std::array<float,3> c2{colour[0]*1.08f,colour[1]*1.08f,colour[2]*1.08f};
-            const std::array<float,3> roof{colour[0]*0.66f,colour[1]*0.68f,colour[2]*0.72f};
-            add_quad({x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0},c0);
-            add_quad({x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0},c1);
-            add_quad({x1,y0,z1},{x0,y0,z1},{x0,y1,z1},{x1,y1,z1},c0);
-            add_quad({x0,y0,z1},{x0,y0,z0},{x0,y1,z0},{x0,y1,z1},c2);
-            add_quad({x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1},roof);
-            if(height>85.0f) {
-                const float rw=width*0.18f, rd=depth*0.18f;
-                const float rh=std::min(8.0f,height*0.055f);
-                const float rx=cx+variation*width*0.12f;
-                const float rz=cz-variation*depth*0.10f;
-                const std::array<float,3> equipment{0.24f,0.25f,0.26f};
-                add_quad({rx-rw,y1,rz-rd},{rx+rw,y1,rz-rd},{rx+rw,y1+rh,rz-rd},{rx-rw,y1+rh,rz-rd},equipment);
-                add_quad({rx+rw,y1,rz-rd},{rx+rw,y1,rz+rd},{rx+rw,y1+rh,rz+rd},{rx+rw,y1+rh,rz-rd},equipment);
-                add_quad({rx+rw,y1,rz+rd},{rx-rw,y1,rz+rd},{rx-rw,y1+rh,rz+rd},{rx+rw,y1+rh,rz+rd},equipment);
-                add_quad({rx-rw,y1,rz+rd},{rx-rw,y1,rz-rd},{rx-rw,y1+rh,rz-rd},{rx-rw,y1+rh,rz+rd},equipment);
-                add_quad({rx-rw,y1+rh,rz-rd},{rx+rw,y1+rh,rz-rd},{rx+rw,y1+rh,rz+rd},{rx-rw,y1+rh,rz+rd},equipment);
-            }
-        };
+        // Leonida-inspired urban regions are split into 4x4-lot spatial chunks.
+        // Buildings share one unit-cube mesh and are transformed/tinted per instance.
+        std::vector<InstanceData> building_instances;
+        InstanceData identity_instance{};
+        identity_instance.transform[0]=identity_instance.transform[5]=
+            identity_instance.transform[10]=identity_instance.transform[15]=1.0f;
+        identity_instance.color[0]=identity_instance.color[1]=
+            identity_instance.color[2]=identity_instance.color[3]=1.0f;
+        building_instances.push_back(identity_instance);
+
         struct CityStyle { float x; float z; int blocks; float spacing; int kind; };
         const CityStyle cities[] = {
             {0.0f, 0.0f, 17, 310.0f, 0},
             {-24500.0f, 18500.0f, 15, 285.0f, 1},
             {31500.0f, -24500.0f, 15, 300.0f, 2}
         };
+        auto make_instance = [](float cx,float cy,float cz,float sx,float sy,float sz,
+                                const std::array<float,3>& colour) {
+            InstanceData instance{};
+            instance.transform[0]=sx;
+            instance.transform[5]=sy;
+            instance.transform[10]=sz;
+            instance.transform[12]=cx;
+            instance.transform[13]=cy;
+            instance.transform[14]=cz;
+            instance.transform[15]=1.0f;
+            instance.color[0]=colour[0];
+            instance.color[1]=colour[1];
+            instance.color[2]=colour[2];
+            instance.color[3]=1.0f;
+            return instance;
+        };
         for(const CityStyle& city:cities) {
             const int half=city.blocks/2;
             const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
             const std::array<float,3> asphalt{0.075f,0.082f,0.088f};
-            // A connected orthogonal street grid with wide avenues between lots.
+            // Roads remain a compact static mesh; building lots stream/cull independently.
             for(int road=-half;road<half;++road) {
                 const float roadX=city.x+(road+0.5f)*city.spacing;
                 const float roadZ=city.z+(road+0.5f)*city.spacing;
@@ -1378,30 +1422,63 @@ struct VulkanRenderer::Impl {
                          {city.x+cityHalf,roadYz,roadZ+14.0f},
                          {city.x-cityHalf,roadYz,roadZ+14.0f},asphalt);
             }
-            for(int gz=-half;gz<=half;++gz) {
-                for(int gx=-half;gx<=half;++gx) {
-                    // Keep the starting plaza clear around the spawn point.
-                    if(city.kind==0 && std::abs(gx)<=1 && std::abs(gz)<=1) continue;
-                    const float lotX=city.x+gx*city.spacing;
-                    const float lotZ=city.z+gz*city.spacing;
-                    const float seed=std::sin((gx+31)*12.9898f+(gz-17)*78.233f+city.kind*19.19f);
-                    const float variation=seed-std::floor(seed);
-                    const float radial=std::sqrt(static_cast<float>(gx*gx+gz*gz));
-                    float height=10.0f+variation*19.0f;
-                    if(city.kind==0 && radial<4.2f) height=48.0f+variation*185.0f;
-                    else if(city.kind==1 && radial<3.0f) height=32.0f+variation*105.0f;
-                    else if(city.kind==2 && radial<2.5f) height=25.0f+variation*82.0f;
-                    else if(radial<6.0f) height+=variation*42.0f;
-                    const float width=city.spacing*(0.72f+variation*0.08f);
-                    const float depth=city.spacing*(0.72f+(1.0f-variation)*0.08f);
-                    const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
-                    const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
-                    const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
-                    const std::array<float,3> paletteD{0.40f,0.46f,0.49f};
-                    const auto& palette=city.kind==0
-                        ? (variation<0.5f?paletteB:paletteD)
-                        : (variation<0.5f?paletteA:paletteC);
-                    add_building(lotX,lotZ,width,depth,height,palette,variation);
+
+            constexpr int chunk_lots=4;
+            for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
+                for(int gx0=-half;gx0<=half;gx0+=chunk_lots) {
+                    CityChunkDraw chunk{};
+                    chunk.center={
+                        city.x+(static_cast<float>(gx0)+1.5f)*city.spacing,
+                        120.0f,
+                        city.z+(static_cast<float>(gz0)+1.5f)*city.spacing
+                    };
+                    const float half_extent=2.65f*city.spacing;
+                    chunk.radius=std::sqrt(2.0f*half_extent*half_extent+190.0f*190.0f)+35.0f;
+                    chunk.first_all=static_cast<std::uint32_t>(building_instances.size());
+                    std::vector<InstanceData> far_instances;
+
+                    for(int gz=gz0;gz<std::min(gz0+chunk_lots,half+1);++gz) {
+                        for(int gx=gx0;gx<std::min(gx0+chunk_lots,half+1);++gx) {
+                            if(city.kind==0 && std::abs(gx)<=1 && std::abs(gz)<=1) continue;
+                            const float lotX=city.x+gx*city.spacing;
+                            const float lotZ=city.z+gz*city.spacing;
+                            const float seed=std::sin((gx+31)*12.9898f+
+                                (gz-17)*78.233f+city.kind*19.19f);
+                            const float variation=seed-std::floor(seed);
+                            const float radial=std::sqrt(static_cast<float>(gx*gx+gz*gz));
+                            float height=10.0f+variation*19.0f;
+                            if(city.kind==0 && radial<4.2f) height=48.0f+variation*185.0f;
+                            else if(city.kind==1 && radial<3.0f) height=32.0f+variation*105.0f;
+                            else if(city.kind==2 && radial<2.5f) height=25.0f+variation*82.0f;
+                            else if(radial<6.0f) height+=variation*42.0f;
+                            const float width=city.spacing*(0.72f+variation*0.08f);
+                            const float depth=city.spacing*(0.72f+(1.0f-variation)*0.08f);
+                            const std::array<float,3> paletteA{0.62f,0.56f,0.45f};
+                            const std::array<float,3> paletteB{0.48f,0.53f,0.56f};
+                            const std::array<float,3> paletteC{0.72f,0.66f,0.53f};
+                            const std::array<float,3> paletteD{0.40f,0.46f,0.49f};
+                            const auto& palette=city.kind==0
+                                ? (variation<0.5f?paletteB:paletteD)
+                                : (variation<0.5f?paletteA:paletteC);
+                            const float ground=terrain_height(lotX,lotZ)+0.35f;
+                            const InstanceData building=make_instance(
+                                lotX,ground+height*0.5f,lotZ,width,height,depth,palette);
+                            building_instances.push_back(building);
+                            if(height>=40.0f) far_instances.push_back(building);
+                        }
+                    }
+                    chunk.count_all=static_cast<std::uint32_t>(building_instances.size())-
+                                    chunk.first_all;
+                    chunk.first_far=static_cast<std::uint32_t>(building_instances.size());
+                    building_instances.insert(building_instances.end(),
+                                               far_instances.begin(),far_instances.end());
+                    chunk.count_far=static_cast<std::uint32_t>(far_instances.size());
+                    chunk.proxy_instance=static_cast<std::uint32_t>(building_instances.size());
+                    building_instances.push_back(make_instance(
+                        chunk.center[0],150.0f,chunk.center[2],
+                        city.spacing*5.4f,300.0f,city.spacing*5.4f,
+                        {1.0f,1.0f,1.0f}));
+                    city_chunks.push_back(chunk);
                 }
             }
         }
@@ -1601,6 +1678,24 @@ struct VulkanRenderer::Impl {
         // sphere is placed inside the atmosphere shell.
 
         world_index_count = static_cast<std::uint32_t>(indices.size())-world_first_index;
+
+        building_first_index=static_cast<std::uint32_t>(indices.size());
+        const std::array<float,3> cubeFront{0.88f,0.88f,0.88f};
+        const std::array<float,3> cubeSide{0.76f,0.76f,0.76f};
+        const std::array<float,3> cubeRoof{0.96f,0.96f,0.96f};
+        add_quad({-0.5f,-0.5f,-0.5f},{0.5f,-0.5f,-0.5f},
+                 {0.5f,0.5f,-0.5f},{-0.5f,0.5f,-0.5f},cubeFront);
+        add_quad({0.5f,-0.5f,-0.5f},{0.5f,-0.5f,0.5f},
+                 {0.5f,0.5f,0.5f},{0.5f,0.5f,-0.5f},cubeSide);
+        add_quad({0.5f,-0.5f,0.5f},{-0.5f,-0.5f,0.5f},
+                 {-0.5f,0.5f,0.5f},{0.5f,0.5f,0.5f},cubeFront);
+        add_quad({-0.5f,-0.5f,0.5f},{-0.5f,-0.5f,-0.5f},
+                 {-0.5f,0.5f,-0.5f},{-0.5f,0.5f,0.5f},cubeSide);
+        add_quad({-0.5f,0.5f,-0.5f},{0.5f,0.5f,-0.5f},
+                 {0.5f,0.5f,0.5f},{-0.5f,0.5f,0.5f},cubeRoof);
+        add_quad({-0.5f,-0.5f,0.5f},{0.5f,-0.5f,0.5f},
+                 {0.5f,-0.5f,-0.5f},{-0.5f,-0.5f,-0.5f},cubeSide);
+        building_index_count=static_cast<std::uint32_t>(indices.size())-building_first_index;
 
         // Screen-space joystick base and thumb, rendered as a small HUD overlay.
         const std::size_t hud_vertex_start = vertices.size();
@@ -1888,16 +1983,52 @@ struct VulkanRenderer::Impl {
             std::to_string(wind_nodes.size()) + " shared nodes, " +
             std::to_string(wind_springs.size()) + " structural constraints.");
 
+        VkPhysicalDeviceMemoryProperties memory_properties{};
+        vkGetPhysicalDeviceMemoryProperties(physical_device,&memory_properties);
+        std::uint64_t largest_local_heap=0;
+        for(std::uint32_t heap=0;heap<memory_properties.memoryHeapCount;++heap) {
+            if((memory_properties.memoryHeaps[heap].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)!=0)
+                largest_local_heap=std::max<std::uint64_t>(largest_local_heap,
+                    memory_properties.memoryHeaps[heap].size);
+        }
+        world_memory_budget=largest_local_heap>0
+            ? std::min<std::uint64_t>(256ull*1024ull*1024ull,
+                std::max<std::uint64_t>(32ull*1024ull*1024ull,largest_local_heap/3ull))
+            : 128ull*1024ull*1024ull;
+        const std::uint64_t world_bytes=
+            vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t)+
+            building_instances.size()*sizeof(InstanceData);
+        Logger::Info("World GPU allocation estimate: "+
+            std::to_string(world_bytes/(1024ull*1024ull))+" MiB; mobile budget "+
+            std::to_string(world_memory_budget/(1024ull*1024ull))+" MiB.");
+        if(world_bytes>world_memory_budget) {
+            Logger::Error("World geometry exceeds the mobile GPU memory budget; reduce world density or raise the device budget.");
+            return false;
+        }
         if (!CreateBuffer(
                 vertices.size() * sizeof(Vertex), VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
                 vertices.data(), vertex_buffer, vertex_memory, &vertex_mapped) ||
             !CreateBuffer(
                 indices.size() * sizeof(std::uint32_t), VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
                 indices.data(), index_buffer, index_memory) ||
+            !CreateBuffer(
+                building_instances.size()*sizeof(InstanceData),
+                VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,building_instances.data(),
+                instance_buffer,instance_memory) ||
             !CreateCommands() ||
             !CreateSynchronization()) {
             Logger::Error("Vulkan renderer resource creation failed.");
             return false;
+        }
+        if(!city_chunks.empty()) {
+            VkQueryPoolCreateInfo query_create{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+            query_create.queryType=VK_QUERY_TYPE_OCCLUSION;
+            query_create.queryCount=static_cast<std::uint32_t>(city_chunks.size());
+            if(vkCreateQueryPool(device,&query_create,nullptr,&city_occlusion_queries)!=VK_SUCCESS) {
+                Logger::Warning("Occlusion query pool unavailable; city chunks will use frustum culling only.");
+            } else {
+                city_occlusion_visible.assign(city_chunks.size(),VK_TRUE);
+            }
         }
 
         initialized = true;
@@ -2074,6 +2205,17 @@ struct VulkanRenderer::Impl {
         }
 
         vkWaitForFences(device, 1, &in_flight, VK_TRUE, UINT64_MAX);
+        if(city_occlusion_queries!=VK_NULL_HANDLE && occlusion_has_frame) {
+            std::vector<std::uint64_t> samples(city_chunks.size(),1);
+            const VkResult query_status=vkGetQueryPoolResults(
+                device,city_occlusion_queries,0,static_cast<std::uint32_t>(city_chunks.size()),
+                samples.size()*sizeof(std::uint64_t),samples.data(),sizeof(std::uint64_t),
+                VK_QUERY_RESULT_64_BIT);
+            if(query_status==VK_SUCCESS) {
+                for(std::size_t i=0;i<samples.size();++i)
+                    city_occlusion_visible[i]=samples[i]>0?VK_TRUE:VK_FALSE;
+            }
+        }
 
         std::uint32_t image_index = 0;
         VkResult result = vkAcquireNextImageKHR(
@@ -2251,6 +2393,9 @@ struct VulkanRenderer::Impl {
         if (vkBeginCommandBuffer(command, &begin) != VK_SUCCESS) {
             return false;
         }
+        if(city_occlusion_queries!=VK_NULL_HANDLE)
+            vkCmdResetQueryPool(command,city_occlusion_queries,0,
+                static_cast<std::uint32_t>(city_chunks.size()));
 
         std::array<VkClearValue, 2> clear{};
         clear[0].color = {{0.035f, 0.055f, 0.09f, 1.0f}};
@@ -2267,8 +2412,10 @@ struct VulkanRenderer::Impl {
         vkCmdBeginRenderPass(command, &render, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
 
-        const VkDeviceSize offset = 0;
-        vkCmdBindVertexBuffers(command, 0, 1, &vertex_buffer, &offset);
+        const std::array<VkBuffer,2> vertex_buffers{{vertex_buffer,instance_buffer}};
+        const std::array<VkDeviceSize,2> vertex_offsets{{0,0}};
+        vkCmdBindVertexBuffers(command,0,static_cast<std::uint32_t>(vertex_buffers.size()),
+                               vertex_buffers.data(),vertex_offsets.data());
         vkCmdBindIndexBuffer(command, index_buffer, 0, VK_INDEX_TYPE_UINT32);
         const Mat4 grid_transform = Multiply(projection, view);
         const PushConstants grid_push{
@@ -2317,6 +2464,56 @@ struct VulkanRenderer::Impl {
         vkCmdDrawIndexed(command, static_cast<std::uint32_t>(CubeIndices.size()),
                          1, 0, 0, 0);
 
+        // City chunks use instanced unit-cube geometry. A previous-frame
+        // occlusion result can suppress hidden chunks; an invisible bounding
+        // proxy is queried every frame so newly exposed chunks return promptly.
+        const PushConstants city_push{
+            grid_transform,
+            {camera_position[0],camera_position[1],camera_position[2],elapsed_time}
+        };
+        vkCmdPushConstants(command,pipeline_layout,
+            VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
+            0,sizeof(PushConstants),&city_push);
+        vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
+        std::uint32_t visible_city_chunks=0;
+        std::uint32_t drawn_city_chunks=0;
+        for(std::size_t i=0;i<city_chunks.size();++i) {
+            const CityChunkDraw& chunk=city_chunks[i];
+            if(!SphereVisibleInClip(grid_transform,chunk.center,chunk.radius)) continue;
+            const float dx=chunk.center[0]-camera_position[0];
+            const float dy=chunk.center[1]-camera_position[1];
+            const float dz=chunk.center[2]-camera_position[2];
+            const float distance=std::sqrt(dx*dx+dy*dy+dz*dz);
+            if(distance>12000.0f) continue;
+            ++visible_city_chunks;
+
+            bool was_occluded=false;
+            if(city_occlusion_queries!=VK_NULL_HANDLE) {
+                was_occluded=occlusion_has_frame && city_occlusion_visible[i]==VK_FALSE;
+                vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,occlusion_pipeline);
+                vkCmdBeginQuery(command,city_occlusion_queries,
+                                static_cast<std::uint32_t>(i),0);
+                vkCmdDrawIndexed(command,building_index_count,1,
+                    building_first_index,0,chunk.proxy_instance);
+                vkCmdEndQuery(command,city_occlusion_queries,
+                              static_cast<std::uint32_t>(i));
+            }
+            if(was_occluded) continue;
+
+            vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
+            const bool use_far_lod=distance>2600.0f;
+            const std::uint32_t first=use_far_lod?chunk.first_far:chunk.first_all;
+            const std::uint32_t count=use_far_lod?chunk.count_far:chunk.count_all;
+            if(count==0) continue;
+            vkCmdDrawIndexed(command,building_index_count,count,
+                             building_first_index,0,first);
+            ++drawn_city_chunks;
+        }
+        if(city_occlusion_queries!=VK_NULL_HANDLE) occlusion_has_frame=true;
+        static_cast<void>(visible_city_chunks);
+        static_cast<void>(drawn_city_chunks);
+
+        vkCmdBindPipeline(command,VK_PIPELINE_BIND_POINT_GRAPHICS,pipeline);
         // Joystick HUD is in clip space and therefore independent of the 3D camera.
         Mat4 identity{};
         identity.value[0] = identity.value[5] = identity.value[10] = identity.value[15] = 1.0f;
@@ -2417,7 +2614,9 @@ struct VulkanRenderer::Impl {
                 vkDestroyFramebuffer(device, framebuffer, nullptr);
             }
 
+            if (occlusion_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, occlusion_pipeline, nullptr);
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
+            if (city_occlusion_queries != VK_NULL_HANDLE) vkDestroyQueryPool(device, city_occlusion_queries, nullptr);
             if (pipeline_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, pipeline_layout, nullptr);
             if (render_pass != VK_NULL_HANDLE) vkDestroyRenderPass(device, render_pass, nullptr);
 
@@ -2429,6 +2628,8 @@ struct VulkanRenderer::Impl {
             if (vertex_memory != VK_NULL_HANDLE) vkFreeMemory(device, vertex_memory, nullptr);
             if (index_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, index_buffer, nullptr);
             if (index_memory != VK_NULL_HANDLE) vkFreeMemory(device, index_memory, nullptr);
+            if (instance_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, instance_buffer, nullptr);
+            if (instance_memory != VK_NULL_HANDLE) vkFreeMemory(device, instance_memory, nullptr);
 
             if (depth_view != VK_NULL_HANDLE) vkDestroyImageView(device, depth_view, nullptr);
             if (depth_image != VK_NULL_HANDLE) vkDestroyImage(device, depth_image, nullptr);
