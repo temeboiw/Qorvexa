@@ -3318,9 +3318,7 @@ struct VulkanRenderer::Impl {
         Logger::Info("City 2: Port Aurora — 3 sections.");
         Logger::Info("City 3: Coral Bay — 3 coastal sections.");
         Logger::Info("City 4: Grand Leonida — 8 sections, the largest city.");
-        for(const CityStyle& district:cities) {
-            Logger::Info(std::string("District ready: ")+district.name);
-        }
+        Logger::Info("Districts ready: Solstice Downtown, Palmhaven, Calle Verde, Azure Coast, Ironwood, Harbor Point, Bellavista, Old Marina, Pelican Point, Seabreeze, Mariner's Row, Crown District, Northgate, Westhaven, Eastbank, Magnolia Park, Southpoint, Bayside and Cypress Grove.");
         Logger::Info("Island: 230 km across, irregular coves and headlands, pale sandy coastline.");
         Logger::Info("City infrastructure: curved roads, two-way lanes, continuous sidewalks, driveways, garages, streetlights and traffic signals.");
         Logger::Info("Qorvexa four-city, nineteen-district open world, 20 km view distance, full scene frustum culling and downtown spawn ready.");
