@@ -349,6 +349,7 @@ struct VulkanRenderer::Impl {
     CameraConfig camera_config{};
     Window* window = nullptr;
     bool initialized = false;
+    bool test_ground = false;
     int teleport_pipe_fd = -1;
     static constexpr const char* teleport_pipe_path = ".qorvexa-teleport.fifo";
 
@@ -1237,6 +1238,7 @@ struct VulkanRenderer::Impl {
                                            base,base+2u,base+3u});
         };
 
+        if (!test_ground) {
         // A 124 km Finnish-style island. The polar grid concentrates samples
         // near the playable centre and progressively reduces detail towards
         // the horizon. World units are metres.
@@ -2740,6 +2742,67 @@ struct VulkanRenderer::Impl {
             ++motorway_road_id;
         }
 
+        } else {
+            // Compact standalone testing range: flat concrete pad, marked lanes,
+            // cover blocks, target silhouettes and a raised movement platform.
+            terrain_draws.clear();
+            city_chunks.clear();
+            static_world_chunks.clear();
+            road_lane_segments.clear();
+            const std::array<float,3> concrete{0.24f,0.26f,0.28f};
+            const std::array<float,3> lane_white{0.88f,0.87f,0.78f};
+            const std::array<float,3> yellow{0.95f,0.68f,0.12f};
+            add_quad({-95.0f,-0.15f,-115.0f},{95.0f,-0.15f,-115.0f},
+                     {95.0f,-0.15f,115.0f},{-95.0f,-0.15f,115.0f},concrete);
+            // Parallel movement lanes and firing bays.
+            for (int lane=0; lane<5; ++lane) {
+                const float x=-48.0f+lane*24.0f;
+                add_quad({x-0.12f,0.015f,-105.0f},{x+0.12f,0.015f,-105.0f},
+                         {x+0.12f,0.015f,105.0f},{x-0.12f,0.015f,105.0f},lane_white);
+                for (int mark=0; mark<14; ++mark) {
+                    const float z=-96.0f+mark*14.0f;
+                    add_quad({x-0.7f,0.02f,z},{x+0.7f,0.02f,z},
+                             {x+0.7f,0.02f,z+4.0f},{x-0.7f,0.02f,z+4.0f},yellow);
+                }
+            }
+            // Low and tall cover, arranged as a movement/peek course.
+            auto block=[&](float x,float z,float w,float h,float d,
+                           const std::array<float,3>& col) {
+                const float x0=x-w*0.5f,x1=x+w*0.5f;
+                const float z0=z-d*0.5f,z1=z+d*0.5f,y1=h;
+                add_quad({x0,0,z0},{x1,0,z0},{x1,y1,z0},{x0,y1,z0},col);
+                add_quad({x1,0,z1},{x0,0,z1},{x0,y1,z1},{x1,y1,z1},col);
+                add_quad({x0,0,z1},{x0,0,z0},{x0,y1,z0},{x0,y1,z1},col);
+                add_quad({x1,0,z0},{x1,0,z1},{x1,y1,z1},{x1,y1,z0},col);
+                add_quad({x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1},col);
+            };
+            const std::array<float,3> cover_a{0.36f,0.39f,0.42f};
+            const std::array<float,3> cover_b{0.47f,0.43f,0.34f};
+            for (int i=0;i<8;++i) {
+                const float z=-72.0f+i*18.0f;
+                block(-35.0f,z,5.0f,1.35f,4.0f,cover_a);
+                block(35.0f,z+8.0f,5.0f,2.0f,4.0f,cover_b);
+            }
+            // Simple non-human target boards and numbered-distance markers.
+            for (int i=0;i<7;++i) {
+                const float x=-54.0f+i*18.0f;
+                const float z=-92.0f;
+                block(x,z,2.2f,2.8f,0.35f,{0.62f,0.59f,0.48f});
+                add_quad({x-0.78f,1.25f,z-0.19f},{x+0.78f,1.25f,z-0.19f},
+                         {x+0.78f,2.55f,z-0.19f},{x-0.78f,2.55f,z-0.19f},
+                         {0.72f,0.18f,0.13f});
+            }
+            // Raised traversal ramp and landing platform.
+            add_quad({48.0f,0.0f,38.0f},{68.0f,0.0f,38.0f},
+                     {68.0f,5.0f,58.0f},{48.0f,5.0f,58.0f},
+                     {0.39f,0.42f,0.45f});
+            block(58.0f,68.0f,24.0f,5.0f,20.0f,{0.32f,0.35f,0.38f});
+            camera_position={0.0f,1.72f,88.0f};
+            camera_yaw=0.0f;
+            camera_pitch=-0.035f;
+            flight_mode=false;
+        }
+
         // Full spherical sky shell follows the camera. A hemisphere leaves
         // its lower circular edge exposed when flying above the terrain,
         // which appears as a black ring around the horizon at high altitude.
@@ -3841,7 +3904,7 @@ struct VulkanRenderer::Impl {
     }
 };
 
-VulkanRenderer::VulkanRenderer()
+void VulkanRenderer::SetTestGround(bool enabled) noexcept\n{\n    if (impl_ && !impl_->initialized) impl_->test_ground = enabled;\n}\n\nVulkanRenderer::VulkanRenderer()
     : impl_(std::make_unique<Impl>())
 {
 }
