@@ -731,3 +731,17 @@ This is a runtime placement rule in the world generator, not a separate
 post-build cleanup tool. It checks the generated city road splines; motorway
 corridors outside the local district road grids are not yet part of this
 tower-placement query.
+
+
+## Standalone test ground
+
+Launch the compact movement and weapon-testing environment without loading the
+full Leonida island:
+
+```bash
+./build/Qorvexa --testground
+```
+
+The test ground includes marked movement lanes, low and tall cover, simple
+non-human target boards, and a raised traversal ramp. Launching without
+`--testground` keeps the normal open-world startup.
