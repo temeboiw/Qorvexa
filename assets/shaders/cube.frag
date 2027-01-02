@@ -412,6 +412,12 @@ void main() {
         if (isSky) {
             vec3 skyDirection = normalize(worldPosition);
             outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);
+        } else if (material.y > 1.5) {
+            // Emissive, stylized test-ground fireball. The mesh expands in
+            // stepped stages; colour remains a visual effect, not a damage model.
+            float glow = 1.35 + 0.18 * sin(pushData.cameraTime.w * 5.0);
+            vec3 fire = albedo * glow;
+            outColor = vec4(aces(fire),1.0);
         } else if (material.y > 0.5) {
             // Traffic signals use opposing 18-second phases: green for 8 s,
             // amber for 2 s, then red for 8 s. The second direction is offset
