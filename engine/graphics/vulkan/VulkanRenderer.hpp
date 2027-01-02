@@ -35,6 +35,7 @@ public:
     VulkanRenderer(const VulkanRenderer&) = delete;
     VulkanRenderer& operator=(const VulkanRenderer&) = delete;
 
+    void SetTestGround(bool enabled) noexcept;
     bool Initialize(Window& window);
     bool DrawFrame(float delta_time);
     void SetFieldOfView(float degrees) noexcept;
