@@ -33,15 +33,44 @@ void main() {
 
     if (isSkyVertex) {
         animatedPosition += pushData.cameraTime.xyz;
+    } else if (inWind.x < -2.5) {
+        // Decorative ember drift: buoyant-looking rise and gentle sideways
+        // wandering, with a ten-second reset for the test-ground loop.
+        float phase = inWind.y * 6.2831853;
+        float age = mod(max(time,0.0)*0.72 + inWind.y*5.0,7.0);
+        animatedPosition.y += age*0.72;
+        animatedPosition.x += sin(time*2.1+phase)*0.34*age;
+        animatedPosition.z += cos(time*1.7+phase*1.3)*0.27*age;
+    } else if (inWind.x < -1.5) {
+        // Art-directed rising smoke billows with soft turbulent displacement.
+        float loopTime = mod(max(time,0.0),10.0);
+        float growthStage = floor(loopTime/2.0);
+        float phase = inWind.y*6.2831853;
+        float age = loopTime;
+        float widening = 1.0 + growthStage*0.105;
+        vec3 local = inPosition - vec3(0.0,5.0,-35.0);
+        local.xz *= widening;
+        float turbulence =
+            sin(time*1.25 + inPosition.y*0.73 + phase)*0.24 +
+            sin(time*0.71 + inPosition.x*1.17 - phase)*0.16;
+        local.x += turbulence + sin(time*0.38+phase)*0.22;
+        local.z += cos(time*0.43+phase)*0.20;
+        local.y += age*(0.12+0.035*inWind.y);
+        animatedPosition = vec3(0.0,5.0,-35.0)+local;
+        animatedPosition += normalize(inNormal)*turbulence*0.16;
     } else if (inWind.x < -0.5) {
-        // Test-ground fireball: grow in discrete two-second stages, then
-        // restart the ten-second visual loop. This is presentation only.
+        // Fire envelope expands in five visible two-second stages and then
+        // loops. Surface flicker is visual noise, not a physical blast model.
         const vec3 explosionCenter = vec3(0.0, 5.0, -35.0);
         float loopTime = mod(max(time, 0.0), 10.0);
         float growthStage = floor(loopTime / 2.0);
         float growth = 1.0 + growthStage * 0.80;
-        animatedPosition = explosionCenter +
-            (inPosition - explosionCenter) * growth;
+        vec3 local = inPosition-explosionCenter;
+        float flicker = 1.0 +
+            0.075*sin(time*8.0+inPosition.y*3.1+inPosition.x*2.7) +
+            0.045*sin(time*13.0+inPosition.z*4.3);
+        animatedPosition = explosionCenter + local*growth*flicker;
+        animatedPosition.y += 0.12*sin(time*6.0+inPosition.x*2.0);
     } else if (inWind.x > 0.001) {
         float height = clamp(inWind.x, 0.0, 1.25);
         float treePhase = inWind.y;
