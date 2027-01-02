@@ -601,6 +601,18 @@ void main() {
         vec3(0.0)
     );
 
+    // Asphalt: aggregate grain, sun-bleached blotches and darker repairs.
+    if (material.y > 0.035 && material.y < 0.045) {
+        metal = 0.0;
+        float near = 1.0 - smoothstep(25.0, 120.0, length(pushData.cameraTime.xyz-worldPosition));
+        float blotch = noise3(worldPosition*0.11) - 0.5;
+        float grain = (noise3(worldPosition*14.0) - 0.5)*near;
+        float repair = smoothstep(0.72, 0.76, noise3(floor(worldPosition*vec3(0.45,0.0,0.45))*0.37));
+        base *= (1.0 + blotch*0.35 + grain*0.55) * (1.0 - 0.11*repair);
+    }
+    // Both sides of thin walls are drawn: light the side being looked at.
+    if (dot(N,V) < 0.0) { N = -N; H = normalize(V+L); }
+
     vec3 F0 = mix(vec3(0.04),base,metal);
     vec3 F = fresnelSchlick(max(dot(H,V),0.0),F0);
     float D = distributionGGX(N,H,rough);
@@ -615,8 +627,9 @@ void main() {
     vec3 direct = (kd*base/PI+spec) *
         solarIrradiance * max(dot(N,L),0.0);
 
-    float skyFill = mix(0.22,0.42,clamp(N.y*0.5+0.5,0.0,1.0));
-    vec3 ambient = base*vec3(0.22,0.34,0.48)*skyFill;
+    // Daylight fill: near-neutral sky from above, warm bounce from the ground.
+    vec3 fill = mix(vec3(0.22,0.20,0.17), vec3(0.34,0.38,0.43), clamp(N.y*0.5+0.5,0.0,1.0));
+    vec3 ambient = base*fill;
 
     vec3 surfaceColour = direct + ambient;
     // A short-lived local orange light illuminates nearby test-ground

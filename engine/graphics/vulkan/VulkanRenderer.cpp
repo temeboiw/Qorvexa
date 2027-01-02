@@ -1717,7 +1717,7 @@ struct VulkanRenderer::Impl {
         for(const CityStyle& city:cities) {
             const int half=city.blocks/2;
             const float cityHalf=static_cast<float>(half)*city.spacing+city.spacing*0.5f;
-            const std::array<float,3> asphalt{0.075f,0.082f,0.088f};
+            const std::array<float,3> asphalt{0.100f,0.097f,0.092f};
             // Roads are built from continuous sampled centre-lines. Each
             // segment overlaps its neighbours, and rounded end caps prevent
             // the visible gaps that appeared at sharp joins and endpoints.
@@ -2059,15 +2059,15 @@ struct VulkanRenderer::Impl {
                             const float side=k==0?-1.0f:1.0f;
                             if(mask&(1u<<k))
                                 strip(side*(half_width+0.18f),side*(half_width+2.45f),
-                                      0.105f,0.12f,{0.48f,0.48f,0.45f});
+                                      0.105f,0.12f,{0.35f,0.34f,0.31f});
                             if(mask&(4u<<k))
                                 strip(side*(half_width-0.05f),side*(half_width+0.22f),
-                                      0.09f,0.0f,{0.67f,0.66f,0.61f});
+                                      0.09f,0.0f,{0.42f,0.41f,0.38f});
                             if(mask&(16u<<k))
                                 strip(side*edge_offset+0.065f,side*edge_offset-0.065f,
-                                      0.045f,0.0f,{0.82f,0.82f,0.73f});
+                                      0.045f,0.0f,{0.58f,0.58f,0.53f});
                         }
-                        if(mask&64u) strip(0.065f,-0.065f,0.05f,0.0f,{0.92f,0.72f,0.20f});
+                        if(mask&64u) strip(0.065f,-0.065f,0.05f,0.0f,{0.62f,0.46f,0.12f});
                         first=piece;
                         mask=next;
                     }
@@ -2183,7 +2183,7 @@ struct VulkanRenderer::Impl {
                                      paint_point(bx-tx*along,bz-tz*along),
                                      paint_point(bx+tx*along,bz+tz*along),
                                      paint_point(ax+tx*along,az+tz*along),
-                                     {0.86f,0.86f,0.80f});
+                                     {0.62f,0.62f,0.58f});
                         }
                     }
                 };
@@ -2592,9 +2592,9 @@ struct VulkanRenderer::Impl {
                                 // instances, so they cost almost no memory.
                                 const float step=height>30.0f?6.0f:3.4f;
                                 for(float y=5.0f;y<height-1.5f;y+=step)
-                                    add_box(ground+y,1.5f,size+0.12f,{0.10f,0.17f,0.23f},false);
-                                add_box(ground+1.6f,2.6f,size+0.16f,{0.07f,0.09f,0.11f},false);
-                                add_box(ground+height+0.25f,0.5f,size+0.35f,{0.22f,0.22f,0.23f},false);
+                                    add_box(ground+y,1.5f,size+0.12f,{0.17f,0.21f,0.23f},false);
+                                add_box(ground+1.6f,2.6f,size+0.16f,{0.15f,0.14f,0.13f},false);
+                                add_box(ground+height+0.25f,0.5f,size+0.35f,{0.36f,0.34f,0.31f},false);
                                 if(v2>0.45f)
                                     add_box(ground+height+1.4f,2.0f,size*0.38f,{0.50f,0.50f,0.49f},false);
                             }
@@ -2799,11 +2799,11 @@ struct VulkanRenderer::Impl {
         plant_palm(0.0f,-10.0f,0.88f,0.7f);
 
         // ---- Draw the elevated expressway and motorways --------------------
-        const std::array<float,3> asphalt_dark{0.060f,0.064f,0.070f};
-        const std::array<float,3> concrete_light{0.55f,0.55f,0.52f};
+        const std::array<float,3> asphalt_dark{0.092f,0.090f,0.086f};
+        const std::array<float,3> concrete_light{0.43f,0.42f,0.39f};
         const std::array<float,3> concrete_dark{0.30f,0.30f,0.29f};
-        const std::array<float,3> paint_white{0.86f,0.86f,0.80f};
-        const std::array<float,3> paint_yellow{0.90f,0.68f,0.14f};
+        const std::array<float,3> paint_white{0.60f,0.60f,0.56f};
+        const std::array<float,3> paint_yellow{0.62f,0.45f,0.11f};
         std::uint32_t motorway_road_id=900000u;
         for(const Deck& d:decks) {
             const std::size_t n=d.points.size();
@@ -2834,6 +2834,12 @@ struct VulkanRenderer::Impl {
                     add_quad(point(0,off,low),point(1,off,low),point(1,off,high),point(0,off,high),colour);
                 };
                 strip(0,1,-half,half,0.0f,asphalt_dark);
+                if(length<45.0f) // worn wheel paths in every lane
+                    for(float side:{-1.0f,1.0f}) for(int lane=0;lane<d.lanes;++lane)
+                        for(float wheel:{-0.85f,0.85f}) {
+                            const float off=side*(median+(lane+0.5f)*d.laneWidth)+wheel;
+                            strip(0,1,off-0.32f,off+0.32f,0.025f,{0.074f,0.072f,0.069f});
+                        }
                 for(float side:{-1.0f,1.0f}) {
                     // Concrete median barrier and outer parapet.
                     wall(side*0.28f,0.0f,0.85f,concrete_light);
@@ -3218,6 +3224,10 @@ struct VulkanRenderer::Impl {
             // Effect vertices (negative wind.x) keep the material kind that
             // selects their shader branch.
             if (vertices[i].wind[0] < 0.0f && vertices[i].wind[0] > -6.5f) continue;
+            if (i < hud_vertex_start && r>=0.07f && r<=0.105f &&
+                std::abs(r-g)<0.005f && r-b>=0.0f && r-b<0.012f) {
+                roughness=0.93f; metallic=0.04f; // asphalt marker
+            }
             vertices[i].material[0]=roughness;
             vertices[i].material[1]=metallic;
             vertices[i].material[2]=emissive;
