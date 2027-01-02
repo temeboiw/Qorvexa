@@ -412,12 +412,35 @@ void main() {
         if (isSky) {
             vec3 skyDirection = normalize(worldPosition);
             outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);
+        } else if (material.y > 3.0) {
+            // Hot, short-lived decorative embers.
+            float flicker = 1.25 + 0.75*sin(pushData.cameraTime.w*17.0+worldPosition.y*8.0);
+            outColor = vec4(aces(albedo*flicker*2.2),1.0);
+        } else if (material.y > 2.5) {
+            // Opaque layered smoke billows with animated procedural shading.
+            // Noise and rim light create a volumetric impression without a
+            // physically calibrated gas or combustion simulation.
+            float t = pushData.cameraTime.w;
+            float n0 = noise3(worldPosition*0.48+vec3(0.0,t*0.075,0.0));
+            float n1 = noise3(worldPosition*1.35+vec3(t*0.11,0.0,-t*0.06));
+            float density = clamp(0.55+n0*0.42+n1*0.20,0.12,1.0);
+            vec3 viewDir = normalize(pushData.cameraTime.xyz-worldPosition);
+            float rim = pow(1.0-max(dot(normalize(worldNormal),viewDir),0.0),2.0);
+            vec3 smokeBase = mix(vec3(0.055,0.061,0.070),
+                                 vec3(0.31,0.30,0.28),density);
+            smokeBase += vec3(0.10,0.085,0.065)*rim;
+            float lightVariation = 0.78+0.22*max(normalize(worldNormal).y,0.0);
+            outColor = vec4(aces(smokeBase*lightVariation),1.0);
         } else if (material.y > 1.5) {
-            // Emissive, stylized test-ground fireball. The mesh expands in
-            // stepped stages; colour remains a visual effect, not a damage model.
-            float glow = 1.35 + 0.18 * sin(pushData.cameraTime.w * 5.0);
-            vec3 fire = albedo * glow;
-            outColor = vec4(aces(fire),1.0);
+            // Flickering orange-white core and turbulent outer flame shading.
+            float t = pushData.cameraTime.w;
+            float n = noise3(worldPosition*2.8+vec3(0.0,-t*1.7,t*0.55));
+            float pulse = 1.0+0.20*sin(t*9.0+worldPosition.y*2.8);
+            float heat = clamp(0.70+n*0.48+pulse*0.22,0.35,1.65);
+            vec3 flame = mix(vec3(1.0,0.12,0.012),
+                             vec3(1.0,0.88,0.30),
+                             clamp(0.35+n*0.65,0.0,1.0));
+            outColor = vec4(aces(flame*heat*1.9),1.0);
         } else if (material.y > 0.5) {
             // Traffic signals use opposing 18-second phases: green for 8 s,
             // amber for 2 s, then red for 8 s. The second direction is offset
