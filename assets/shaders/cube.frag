@@ -554,7 +554,7 @@ void main() {
     if (material.z > 0.5) {
         // The sky dome uses blue values above 0.82; the sun and HUD retain
         // their original emissive vertex colors.
-        bool isSky = albedo.b > 0.82 && albedo.r < 0.80;
+        bool isSky = material.y < 0.1 && albedo.b > 0.82 && albedo.r < 0.80;
         if (isSky) {
             vec3 skyDirection = normalize(worldPosition);
             outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);

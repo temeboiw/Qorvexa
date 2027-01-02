@@ -114,9 +114,11 @@ Mat4 Perspective(float aspect, float fov_degrees)
     Mat4 result{};
     result.value[0] = scale / std::max(aspect, 0.01f);
     result.value[5] = -scale;
-    result.value[10] = far_plane / (near_plane - far_plane);
+    // Reversed depth (near = 1, far = 0): with a float depth buffer this keeps
+    // road paint and deck layers apart at long range instead of flickering.
+    result.value[10] = near_plane / (far_plane - near_plane);
     result.value[11] = -1.0f;
-    result.value[14] = (far_plane * near_plane) / (near_plane - far_plane);
+    result.value[14] = (far_plane * near_plane) / (far_plane - near_plane);
     return result;
 }
 
@@ -1013,7 +1015,7 @@ struct VulkanRenderer::Impl {
             VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO};
         depth.depthTestEnable = VK_TRUE;
         depth.depthWriteEnable = VK_TRUE;
-        depth.depthCompareOp = VK_COMPARE_OP_LESS;
+        depth.depthCompareOp = VK_COMPARE_OP_GREATER;
 
         VkPipelineColorBlendAttachmentState blend_attachment{};
         blend_attachment.colorWriteMask =
@@ -1171,7 +1173,7 @@ struct VulkanRenderer::Impl {
 
             std::array<VkClearValue, 2> clear{};
             clear[0].color = {{0.32f, 0.56f, 0.88f, 1.0f}};
-            clear[1].depthStencil = {1.0f, 0};
+            clear[1].depthStencil = {0.0f, 0};
 
             VkRenderPassBeginInfo render{
                 VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -1583,6 +1585,133 @@ struct VulkanRenderer::Impl {
             return instance;
         };
 
+        // ---- Road heights and elevated decks ------------------------------
+        // Height of the drawn ground: the terrain mesh is flat between samples,
+        // so roads must clear the mesh as well as the analytic height.
+        const auto surface=[&](float x,float z) {
+            float angle=std::atan2(z,x);
+            if(angle<0.0f) angle+=2.0f*pi;
+            const float su=angle/(2.0f*pi)*island_segments;
+            const int segment=static_cast<int>(su)%island_segments;
+            const float radius=std::sqrt(x*x+z*z);
+            const float shore=1.0f+0.035f*std::sin(angle*3.0f+0.4f)+0.020f*std::sin(angle*7.0f+1.1f)+
+                0.010f*std::sin(angle*13.0f-0.7f)+0.004f*std::sin(angle*29.0f+2.0f);
+            const float t=std::pow(std::min(radius/(island_radius*shore),1.0f),1.0f/1.72f);
+            const int ring=std::min(static_cast<int>(t*island_rings),island_rings-1);
+            float highest=terrain_height(x,z);
+            for(int dr=0;dr<2;++dr) for(int ds=0;ds<2;++ds) {
+                const auto& v=vertices[island_base+(ring+dr)*island_segments+(segment+ds)%island_segments].position;
+                // Only nearby corners matter; far cells are hundreds of metres.
+                const float dx=v[0]-x,dz=v[2]-z;
+                if(dx*dx+dz*dz<60.0f*60.0f) highest=std::max(highest,v[1]);
+                else highest=std::max(highest,std::min(v[1],terrain_height(x,z)+1.0f));
+            }
+            return highest;
+        };
+        // Distance outside the nearest city, used to lift motorways into bridges.
+        const auto city_distance=[&](float x,float z) {
+            float best=1.0e9f;
+            for(const CityStyle& c:cities) {
+                const float h=static_cast<float>(c.blocks/2)*c.spacing+c.spacing*0.5f;
+                const float dx=std::max(std::abs(x-c.x)-h,0.0f),dz=std::max(std::abs(z-c.z)-h,0.0f);
+                best=std::min(best,std::sqrt(dx*dx+dz*dz));
+            }
+            return best;
+        };
+        struct DeckPoint { float x,y,z,lift; };
+        struct Deck { std::vector<DeckPoint> points; int lanes; float laneWidth; bool motorway; };
+        std::vector<Deck> decks;
+        struct MotorwayRoute { std::array<float,2> p0,p1,p2,p3; bool bridge; };
+        const MotorwayRoute motorway_routes[] = {
+            {{0.0f,-520.0f},{9000.0f,-19000.0f},{-43000.0f,-52000.0f},{-30000.0f,-84600.0f},true},
+            {{-30000.0f,-84600.0f},{-47000.0f,-59000.0f},{-52000.0f,-9000.0f},{-47950.0f,36200.0f},true},
+            {{-30000.0f,-84600.0f},{18000.0f,-105000.0f},{90000.0f,-30000.0f},{108000.0f,34800.0f},true},
+            {{-47950.0f,36200.0f},{10000.0f,51000.0f},{65000.0f,21000.0f},{108000.0f,34800.0f},false}
+        };
+        constexpr float city_deck_height=18.0f;
+        for(const MotorwayRoute& route:motorway_routes) {
+            const auto bezier=[&](float t) {
+                const float u=1.0f-t;
+                return std::array<float,2>{
+                    u*u*u*route.p0[0]+3*u*u*t*route.p1[0]+3*u*t*t*route.p2[0]+t*t*t*route.p3[0],
+                    u*u*u*route.p0[1]+3*u*u*t*route.p1[1]+3*u*t*t*route.p2[1]+t*t*t*route.p3[1]};
+            };
+            Deck deck{{},4,3.75f,true};
+            const auto add_point=[&](float t) {
+                const auto q=bezier(t);
+                const float d=city_distance(q[0],q[1]);
+                float k=std::clamp((420.0f-d)/360.0f,0.0f,1.0f);
+                k=k*k*(3.0f-2.0f*k);
+                float lift=1.5f+k*city_deck_height;
+                if(route.bridge) {
+                    const float r=std::clamp(std::min((t-0.39f)/0.07f,(0.61f-t)/0.07f),0.0f,1.0f);
+                    lift+=r*r*(3.0f-2.0f*r)*10.0f;
+                }
+                deck.points.push_back({q[0],surface(q[0],q[1])+lift,q[1],lift});
+            };
+            constexpr int fine=24000;
+            auto last=bezier(0.0f);
+            float travelled=0.0f;
+            add_point(0.0f);
+            for(int i=1;i<=fine;++i) {
+                const float t=static_cast<float>(i)/fine;
+                const auto q=bezier(t);
+                travelled+=std::hypot(q[0]-last[0],q[1]-last[1]);
+                last=q;
+                const float step=city_distance(q[0],q[1])<700.0f?30.0f:200.0f;
+                if(travelled>=step || i==fine) { add_point(t); travelled=0.0f; }
+            }
+            decks.push_back(std::move(deck));
+        }
+        // Downtown elevated expressway: ramps up, crosses low buildings, ramps down.
+        {
+            Deck viaduct{{},2,3.5f,false};
+            for(int i=0;i<=128;++i) {
+                const float x=-640.0f+i*10.0f;
+                const float z=-102.0f+14.0f*std::sin(x/190.0f);
+                float k=std::clamp((640.0f-std::abs(x))/240.0f,0.0f,1.0f);
+                k=k*k*(3.0f-2.0f*k);
+                const float lift=1.0f+k*19.0f;
+                viaduct.points.push_back({x,surface(x,z)+lift,z,lift});
+            }
+            decks.push_back(std::move(viaduct));
+        }
+        const auto deck_half=[](const Deck& d) { return 0.6f+d.lanes*d.laneWidth+(d.motorway?3.0f:1.2f); };
+        struct Corridor { float x0,z0,x1,z1,half,lift; };
+        std::vector<Corridor> corridors;
+        struct Pillar { float x,z,top,half; };
+        std::vector<Pillar> pillars;
+        for(const Deck& d:decks) {
+            float since=0.0f;
+            for(std::size_t i=0;i+1<d.points.size();++i) {
+                const DeckPoint &a=d.points[i],&b=d.points[i+1];
+                if(city_distance(a.x,a.z)<100.0f)
+                    corridors.push_back({a.x,a.z,b.x,b.z,deck_half(d),std::min(a.lift,b.lift)});
+                since+=std::hypot(b.x-a.x,b.z-a.z);
+                const float spacing=city_distance(a.x,a.z)<700.0f?36.0f:200.0f;
+                if(since>=spacing && a.lift>5.0f) {
+                    since=0.0f;
+                    pillars.push_back({a.x,a.z,a.y-1.4f,deck_half(d)});
+                }
+            }
+        }
+        // Lowest deck above a footprint, or a huge number when clear.
+        const auto deck_clearance=[&](float x,float z,float radius) {
+            float lowest=1.0e9f;
+            for(const Corridor& c:corridors) {
+                const float reach=c.half+radius+1.0f;
+                if(x<std::min(c.x0,c.x1)-reach || x>std::max(c.x0,c.x1)+reach ||
+                   z<std::min(c.z0,c.z1)-reach || z>std::max(c.z0,c.z1)+reach) continue;
+                const float dx=c.x1-c.x0,dz=c.z1-c.z0;
+                const float t=std::clamp(((x-c.x0)*dx+(z-c.z0)*dz)/std::max(dx*dx+dz*dz,0.001f),0.0f,1.0f);
+                if(std::hypot(x-c.x0-t*dx,z-c.z0-t*dz)<reach) lowest=std::min(lowest,c.lift);
+            }
+            for(const Pillar& q:pillars)
+                if(std::hypot(x-q.x,z-q.z)<radius+2.5f) return 0.0f;
+            return lowest;
+        };
+        std::vector<std::array<float,5>> all_streets;
+
         // Centre-line segments of the spawn district: x0, z0, x1, z1, width.
         std::vector<std::array<float,5>> spawn_roads;
         for(const CityStyle& city:cities) {
@@ -1724,6 +1853,11 @@ struct VulkanRenderer::Impl {
                                 {city.x,bridge_z-145.0f},13.0f);
             }
 
+            for(const RoadPath& road:road_paths)
+                for(std::size_t i=0;i+1<road.points.size();++i)
+                    all_streets.push_back({road.points[i][0],road.points[i][1],
+                                           road.points[i+1][0],road.points[i+1][1],road.width});
+
             if(city.group==0 && city.section==0) {
                 for(const RoadPath& road:road_paths)
                     for(std::size_t i=0;i+1<road.points.size();++i)
@@ -1840,7 +1974,7 @@ struct VulkanRenderer::Impl {
             for(const RoadPath& path:road_paths) {
                 const float half_width=path.width*0.5f;
                 const auto point_y=[&](const std::array<float,2>& p) {
-                    return terrain_height(p[0],p[1])+0.82f;
+                    return surface(p[0],p[1])+0.82f;
                 };
                 for(std::size_t i=0;i+1<path.points.size();++i) {
                     const auto& a=path.points[i];
@@ -2000,7 +2134,7 @@ struct VulkanRenderer::Impl {
                     const float r=radius*ring/rings;
                     const float angle=2.0f*pi*k/steps;
                     const float x=jx+std::cos(angle)*r,z=jz+std::sin(angle)*r;
-                    return std::array<float,3>{x,terrain_height(x,z)+0.828f,z};
+                    return std::array<float,3>{x,surface(x,z)+0.85f,z};
                 };
                 for(int ring=0;ring<rings;++ring)
                     for(int k=0;k<steps;++k)
@@ -2043,7 +2177,7 @@ struct VulkanRenderer::Impl {
                             const float bx=cx+nx*(across+0.34f);
                             const float bz=cz+nz*(across+0.34f);
                             const auto paint_point=[&](float x,float z) {
-                                return std::array<float,3>{x,terrain_height(x,z)+0.875f,z};
+                                return std::array<float,3>{x,surface(x,z)+0.92f,z};
                             };
                             add_quad(paint_point(ax-tx*along,az-tz*along),
                                      paint_point(bx-tx*along,bz-tz*along),
@@ -2231,6 +2365,7 @@ struct VulkanRenderer::Impl {
                                 float bx=desired_x,bz=desired_z;
                                 if(!find_safe_building_site(desired_x,desired_z,
                                     footprint_radius+4.0f,city.spacing,bx,bz)) continue;
+                                if(deck_clearance(bx,bz,footprint_radius)<1.0e8f) continue;
                                 const float ground=terrain_height(bx,bz)+0.45f;
                                 const float height=union_depository?118.0f:
                                     (city.group==3?66.0f+slot*5.5f:
@@ -2316,7 +2451,8 @@ struct VulkanRenderer::Impl {
                                 const float footprint=18.0f;
                                 const float required_clearance=
                                     0.7072f*footprint+5.0f;
-                                if(road_clearance(bx,bz)>=required_clearance) {
+                                if(road_clearance(bx,bz)>=required_clearance &&
+                                   deck_clearance(bx,bz,14.0f)>1.0e8f) {
                                     const float ground=terrain_height(bx,bz)+0.5f;
                                     const float seed=std::sin(gx*17.17f+gz*41.31f+
                                         city.group*9.7f);
@@ -2430,6 +2566,11 @@ struct VulkanRenderer::Impl {
                                 if(city.group==2) height=7.0f+v*9.0f;
                                 else if(city.kind==0) height+=core*(18.0f+v2*v2*55.0f);
                                 else height+=core*v2*14.0f;
+                                const float deck=deck_clearance(x,z,size*0.72f);
+                                if(deck<1.0e8f) { // small buildings under bridges
+                                    height=std::min(height,deck-7.5f);
+                                    if(height<3.5f) continue;
+                                }
 
                                 const std::array<std::array<float,3>,7> facades{{
                                     {{0.62f,0.34f,0.25f}},{{0.74f,0.66f,0.52f}},
@@ -2657,165 +2798,118 @@ struct VulkanRenderer::Impl {
         plant_palm(7.2f,5.8f,1.10f,2.8f);
         plant_palm(0.0f,-10.0f,0.88f,0.7f);
 
-        // Four-city Leonida motorway network. Grand Leonida is the hub:
-        // three radial expressways plus a coastal Port Aurora-Coral Bay link.
-        // Each direction has two lanes, a landscaped median, shoulders,
-        // reflective edge markings, guardrails and occasional overhead signs.
-        struct MotorwayRoute {
-            std::array<float,2> p0,p1,p2,p3;
-            const char* name;
-            bool bridge;
-        };
-        const MotorwayRoute motorway_routes[] = {
-            {{0.0f,-520.0f},{9000.0f,-19000.0f},
-             {-43000.0f,-52000.0f},{-30000.0f,-84600.0f},
-             "Solstice - Grand Leonida",true},
-            {{-30000.0f,-84600.0f},{-47000.0f,-59000.0f},
-             {-52000.0f,-9000.0f},{-47950.0f,36200.0f},
-             "Grand Leonida - Port Aurora",true},
-            {{-30000.0f,-84600.0f},{18000.0f,-105000.0f},
-             {90000.0f,-30000.0f},{108000.0f,34800.0f},
-             "Grand Leonida - Coral Bay",true},
-            {{-47950.0f,36200.0f},{10000.0f,51000.0f},
-             {65000.0f,21000.0f},{108000.0f,34800.0f},
-             "Port Aurora - Coral Bay Coastal",false}
-        };
-        constexpr float motorway_pi=3.14159265359f;
-        const std::array<float,3> motorway_asphalt{0.055f,0.062f,0.070f};
-        const std::array<float,3> motorway_median{0.16f,0.27f,0.16f};
-        const std::array<float,3> motorway_rail{0.62f,0.66f,0.68f};
+        // ---- Draw the elevated expressway and motorways --------------------
+        const std::array<float,3> asphalt_dark{0.060f,0.064f,0.070f};
+        const std::array<float,3> concrete_light{0.55f,0.55f,0.52f};
+        const std::array<float,3> concrete_dark{0.30f,0.30f,0.29f};
+        const std::array<float,3> paint_white{0.86f,0.86f,0.80f};
+        const std::array<float,3> paint_yellow{0.90f,0.68f,0.14f};
         std::uint32_t motorway_road_id=900000u;
-        for(const MotorwayRoute& route:motorway_routes) {
-            constexpr int samples=144;
-            std::array<std::array<float,2>,samples+1> path_points{};
-            for(int i=0;i<=samples;++i) {
-                const float t=static_cast<float>(i)/samples;
-                const float u=1.0f-t;
-                path_points[static_cast<std::size_t>(i)]={
-                    u*u*u*route.p0[0]+3.0f*u*u*t*route.p1[0]+
-                        3.0f*u*t*t*route.p2[0]+t*t*t*route.p3[0],
-                    u*u*u*route.p0[1]+3.0f*u*u*t*route.p1[1]+
-                        3.0f*u*t*t*route.p2[1]+t*t*t*route.p3[1]};
+        for(const Deck& d:decks) {
+            const std::size_t n=d.points.size();
+            std::vector<std::array<float,2>> normal(n);
+            for(std::size_t i=0;i<n;++i) { // shared at joints: no gaps or overlaps
+                const DeckPoint& a=d.points[i==0?0:i-1];
+                const DeckPoint& b=d.points[std::min(i+1,n-1)];
+                const float inv=1.0f/std::max(std::hypot(b.x-a.x,b.z-a.z),0.001f);
+                normal[i]={-(b.z-a.z)*inv,(b.x-a.x)*inv};
             }
-            const auto motorway_height=[&](int i) {
-                const float t=static_cast<float>(i)/samples;
-                const auto& p=path_points[static_cast<std::size_t>(i)];
-                float y=terrain_height(p[0],p[1])+1.15f;
-                // Long, gently graded bridge decks lift over river valleys.
-                if(route.bridge) {
-                    const float bridge_factor=std::clamp(
-                        std::min((t-0.39f)/0.07f,(0.61f-t)/0.07f),0.0f,1.0f);
-                    const float smooth=bridge_factor*bridge_factor*
-                        (3.0f-2.0f*bridge_factor);
-                    y+=smooth*10.0f;
-                }
-                return y;
-            };
-            for(int i=0;i<samples;++i) {
-                const auto& a=path_points[static_cast<std::size_t>(i)];
-                const auto& b=path_points[static_cast<std::size_t>(i+1)];
-                const float dx=b[0]-a[0],dz=b[1]-a[1];
-                const float length=std::max(std::sqrt(dx*dx+dz*dz),0.001f);
-                const float tx=dx/length,tz=dz/length;
-                const float nx=-tz,nz=tx;
-                const float y0=motorway_height(i),y1=motorway_height(i+1);
-                const float overlap=0.35f;
-                const auto strip=[&](float left,float right,
-                                     const std::array<float,3>& colour,
-                                     float lift) {
-                    add_quad({a[0]+nx*left-tx*overlap,y0+lift,a[1]+nz*left-tz*overlap},
-                             {b[0]+nx*left+tx*overlap,y1+lift,b[1]+nz*left+tz*overlap},
-                             {b[0]+nx*right+tx*overlap,y1+lift,b[1]+nz*right+tz*overlap},
-                             {a[0]+nx*right-tx*overlap,y0+lift,a[1]+nz*right-tz*overlap},
-                             colour);
+            const float median=0.6f,inner=median+d.lanes*d.laneWidth,half=deck_half(d);
+            float distance=0.0f,sinceSign=0.0f;
+            for(std::size_t i=0;i+1<n;++i) {
+                const DeckPoint &a=d.points[i],&b=d.points[i+1];
+                const float length=std::max(std::hypot(b.x-a.x,b.z-a.z),0.001f);
+                const auto point=[&](float f,float off,float lift) {
+                    const float nx=normal[i][0]*(1-f)+normal[i+1][0]*f;
+                    const float nz=normal[i][1]*(1-f)+normal[i+1][1]*f;
+                    return std::array<float,3>{a.x+(b.x-a.x)*f+nx*off,a.y+(b.y-a.y)*f+lift,
+                                               a.z+(b.z-a.z)*f+nz*off};
                 };
-                // Divided 2x2 expressway: two 12.5 m carriageways and a
-                // landscaped 4 m median, giving a 29 m overall road width.
-                strip(-14.5f,-2.0f,motorway_asphalt,0.0f);
-                strip(2.0f,14.5f,motorway_asphalt,0.0f);
-                strip(-1.85f,1.85f,motorway_median,0.045f);
-                // Paved shoulders and bright outer edge lines.
-                strip(-16.2f,-14.5f,{0.22f,0.23f,0.23f},0.015f);
-                strip(14.5f,16.2f,{0.22f,0.23f,0.23f},0.015f);
-                strip(-14.35f,-14.18f,{0.88f,0.86f,0.72f},0.055f);
-                strip(14.18f,14.35f,{0.88f,0.86f,0.72f},0.055f);
-                // Dashed white lane separators in both directions.
-                if((i%8)<4) {
-                    strip(-10.4f,-10.22f,{0.91f,0.91f,0.85f},0.065f);
-                    strip(-6.25f,-6.07f,{0.91f,0.91f,0.85f},0.065f);
-                    strip(6.07f,6.25f,{0.91f,0.91f,0.85f},0.065f);
-                    strip(10.22f,10.4f,{0.91f,0.91f,0.85f},0.065f);
-                }
-                // Steel guardrails with regularly spaced support posts.
-                if((i%6)==0) {
-                    for(float side:{-1.0f,1.0f}) {
-                        const float edge=side*16.35f;
-                        const float px=a[0]+nx*edge,pz=a[1]+nz*edge;
-                        const float post_y=y0+0.12f;
-                        add_quad({px-0.055f,post_y,pz-0.055f},
-                                 {px+0.055f,post_y,pz-0.055f},
-                                 {px+0.055f,post_y+1.05f,pz+0.055f},
-                                 {px-0.055f,post_y+1.05f,pz+0.055f},motorway_rail);
-                        add_quad({px-0.055f,post_y,pz+0.055f},
-                                 {px+0.055f,post_y,pz+0.055f},
-                                 {px+0.055f,post_y+1.05f,pz-0.055f},
-                                 {px-0.055f,post_y+1.05f,pz-0.055f},motorway_rail);
-                    }
-                }
-                // Highway lane metadata: two lanes per direction, 33 m/s.
-                if((i%4)==0) {
-                    for(float lane_offset:{-12.4f,-8.25f,8.25f,12.4f}) {
-                        const bool forward=lane_offset<0.0f;
-                        RoadLaneSegment lane{};
-                        const std::array<float,3> la{
-                            a[0]+nx*lane_offset,y0+0.07f,a[1]+nz*lane_offset};
-                        const std::array<float,3> lb{
-                            b[0]+nx*lane_offset,y1+0.07f,b[1]+nz*lane_offset};
-                        lane.start=forward?la:lb;
-                        lane.end=forward?lb:la;
-                        lane.tangent={tx*(forward?1.0f:-1.0f),0.0f,
-                                      tz*(forward?1.0f:-1.0f)};
-                        lane.width=3.7f;
-                        lane.speed_limit_mps=33.3f;
-                        lane.road_id=motorway_road_id;
-                        lane.direction=static_cast<std::uint8_t>(forward?0:1);
-                        road_lane_segments.push_back(lane);
-                    }
-                }
-            }
-            // Large green overhead guide signs at regular intervals. The
-            // panels are deliberately blank geometry until font/text atlasing
-            // is integrated, but their gantries and reflective borders read
-            // clearly from the road and from the air.
-            for(int i:{36,72,108}) {
-                const auto& p=path_points[static_cast<std::size_t>(i)];
-                const auto& before=path_points[static_cast<std::size_t>(i-1)];
-                const auto& after=path_points[static_cast<std::size_t>(i+1)];
-                const float dx=after[0]-before[0],dz=after[1]-before[1];
-                const float inv=1.0f/std::max(std::sqrt(dx*dx+dz*dz),0.001f);
-                const float nx=-dz*inv,nz=dx*inv;
-                const float y=motorway_height(i);
-                const float sign_x=p[0],sign_z=p[1];
-                const std::array<float,3> support{0.55f,0.57f,0.58f};
+                const auto strip=[&](float f0,float f1,float left,float right,float lift,
+                                     const std::array<float,3>& colour) {
+                    add_quad(point(f0,right,lift),point(f1,right,lift),
+                             point(f1,left,lift),point(f0,left,lift),colour);
+                };
+                const auto wall=[&](float off,float low,float high,const std::array<float,3>& colour) {
+                    add_quad(point(0,off,low),point(1,off,low),point(1,off,high),point(0,off,high),colour);
+                };
+                strip(0,1,-half,half,0.0f,asphalt_dark);
                 for(float side:{-1.0f,1.0f}) {
-                    const float sx=sign_x+nx*side*15.0f;
-                    const float sz=sign_z+nz*side*15.0f;
-                    add_quad({sx-0.12f,y,sz-0.12f},{sx+0.12f,y,sz-0.12f},
-                             {sx+0.12f,y+8.2f,sz+0.12f},{sx-0.12f,y+8.2f,sz+0.12f},support);
-                    add_quad({sx-0.12f,y,sz+0.12f},{sx+0.12f,y,sz+0.12f},
-                             {sx+0.12f,y+8.2f,sz-0.12f},{sx-0.12f,y+8.2f,sz-0.12f},support);
+                    // Concrete median barrier and outer parapet.
+                    wall(side*0.28f,0.0f,0.85f,concrete_light);
+                    wall(side*half,0.0f,1.05f,concrete_light);
+                    wall(side*(half-0.3f),0.0f,1.05f,concrete_light);
+                    strip(0,1,std::min(side*(half-0.3f),side*half),std::max(side*(half-0.3f),side*half),1.05f,concrete_light);
+                    const float yellow=side*(median+0.25f),edge=side*(inner+0.1f);
+                    strip(0,1,yellow-0.09f,yellow+0.09f,0.06f,paint_yellow);
+                    strip(0,1,edge-0.1f,edge+0.1f,0.06f,paint_white);
+                    for(int lane=1;lane<d.lanes;++lane) {
+                        const float off=side*(median+lane*d.laneWidth);
+                        if(length>45.0f) { strip(0,1,off-0.07f,off+0.07f,0.06f,paint_white); continue; }
+                        // 4 m dashes every 10 m, continuous across segments.
+                        for(float at=std::floor(distance/10.0f)*10.0f;at<distance+length;at+=10.0f) {
+                            const float f0=std::clamp((at-distance)/length,0.0f,1.0f);
+                            const float f1=std::clamp((at+4.0f-distance)/length,0.0f,1.0f);
+                            if(f1>f0) strip(f0,f1,off-0.07f,off+0.07f,0.06f,paint_white);
+                        }
+                    }
                 }
-                add_quad({sign_x-7.5f,y+6.6f,sign_z-0.12f},
-                         {sign_x+7.5f,y+6.6f,sign_z-0.12f},
-                         {sign_x+7.5f,y+8.0f,sign_z-0.12f},
-                         {sign_x-7.5f,y+8.0f,sign_z-0.12f},{0.035f,0.25f,0.13f});
-                add_quad({sign_x-7.5f,y+6.6f,sign_z+0.12f},
-                         {sign_x+7.5f,y+6.6f,sign_z+0.12f},
-                         {sign_x+7.5f,y+8.0f,sign_z+0.12f},
-                         {sign_x-7.5f,y+8.0f,sign_z+0.12f},{0.035f,0.25f,0.13f});
+                strip(0,1,-0.28f,0.28f,0.85f,concrete_light);
+                if(a.lift>4.0f || b.lift>4.0f) { // box girder under the deck
+                    strip(0,1,-half*0.8f,half*0.8f,-1.4f,concrete_dark);
+                    for(float side:{-1.0f,1.0f}) {
+                        wall(side*half,-0.55f,0.0f,concrete_light);
+                        add_quad(point(0,side*half,-0.55f),point(1,side*half,-0.55f),
+                                 point(1,side*half*0.8f,-1.4f),point(0,side*half*0.8f,-1.4f),concrete_dark);
+                    }
+                }
+                for(float side:{-1.0f,1.0f}) {
+                    for(int lane=0;lane<d.lanes;++lane) {
+                        const float off=side*(median+(lane+0.5f)*d.laneWidth);
+                        const bool forward=side<0.0f;
+                        const float tx=(b.x-a.x)/length,tz=(b.z-a.z)/length;
+                        RoadLaneSegment segment{};
+                        segment.start=point(forward?0.0f:1.0f,off,0.07f);
+                        segment.end=point(forward?1.0f:0.0f,off,0.07f);
+                        segment.tangent={forward?tx:-tx,0.0f,forward?tz:-tz};
+                        segment.width=d.laneWidth;
+                        segment.speed_limit_mps=d.motorway?33.3f:22.2f;
+                        segment.road_id=motorway_road_id;
+                        segment.direction=static_cast<std::uint8_t>(forward?0:1);
+                        road_lane_segments.push_back(segment);
+                    }
+                }
+                sinceSign+=length;
+                if(d.motorway && sinceSign>1500.0f) { // green overhead gantry
+                    sinceSign=0.0f;
+                    for(float side:{-1.0f,1.0f}) wall(side*(half-0.15f),0.0f,8.2f,concrete_dark);
+                    add_quad(point(0,-half,6.4f),point(0,half,6.4f),point(0,half,6.8f),point(0,-half,6.8f),concrete_dark);
+                    for(float side:{-1.0f,1.0f})
+                        add_quad(point(0,side*3.0f,6.0f),point(0,side*(inner-1.0f),6.0f),
+                                 point(0,side*(inner-1.0f),8.4f),point(0,side*3.0f,8.4f),{0.035f,0.25f,0.13f});
+                }
+                distance+=length;
             }
             ++motorway_road_id;
         }
+        // Concrete piers, skipped where they would stand on a street.
+        for(const Pillar& q:pillars) {
+            bool onStreet=false;
+            for(const auto& r:all_streets) {
+                if(std::abs(q.x-r[0])>60.0f || std::abs(q.z-r[1])>60.0f) continue;
+                const float dx=r[2]-r[0],dz=r[3]-r[1];
+                const float t=std::clamp(((q.x-r[0])*dx+(q.z-r[1])*dz)/std::max(dx*dx+dz*dz,0.001f),0.0f,1.0f);
+                if(std::hypot(q.x-r[0]-t*dx,q.z-r[1]-t*dz)<r[4]*0.5f+1.4f) { onStreet=true; break; }
+            }
+            if(onStreet) continue;
+            const float base=surface(q.x,q.z)-1.0f,w=1.1f;
+            const float x0=q.x-w,x1=q.x+w,z0=q.z-w,z1=q.z+w,top=q.top;
+            add_quad({x0,base,z0},{x1,base,z0},{x1,top,z0},{x0,top,z0},concrete_light);
+            add_quad({x1,base,z1},{x0,base,z1},{x0,top,z1},{x1,top,z1},concrete_light);
+            add_quad({x0,base,z1},{x0,base,z0},{x0,top,z0},{x0,top,z1},concrete_light);
+            add_quad({x1,base,z0},{x1,base,z1},{x1,top,z1},{x1,top,z0},concrete_light);
+        }
+
 
         } else {
             // Compact standalone testing range: flat concrete pad, marked lanes,
@@ -3041,7 +3135,7 @@ struct VulkanRenderer::Impl {
 
         // Screen-space joystick base and thumb, rendered as a small HUD overlay.
         const std::size_t hud_vertex_start = vertices.size();
-        auto add_hud_circle = [&](float center_x, float center_y, float radius,
+        auto add_hud_circle_raw = [&](float center_x, float center_y, float radius,
                                   const std::array<float, 3>& color,
                                   std::uint32_t& first, std::uint32_t& count) {
             first = static_cast<std::uint32_t>(indices.size());
@@ -3060,6 +3154,11 @@ struct VulkanRenderer::Impl {
                 indices.push_back(static_cast<std::uint32_t>(base+segment+2));
             }
             count = static_cast<std::uint32_t>(indices.size()) - first;
+        };
+        auto add_hud_circle = [&](float cx,float cy,float r,const std::array<float,3>& colour,auto&&... rest) {
+            const std::size_t first=vertices.size();
+            add_hud_circle_raw(cx,cy,r,colour,rest...);
+            for(std::size_t i=first;i<vertices.size();++i) vertices[i].wind[0]=-7.0f;
         };
         add_hud_circle(-0.78f, -0.72f, 0.17f, {0.12f,0.19f,0.28f},
                        joystick_base_first_index, joystick_base_index_count);
@@ -3106,6 +3205,7 @@ struct VulkanRenderer::Impl {
                                        i < hud_vertex_start;
             if (is_sky_vertex || i >= hud_vertex_start) {
                 emissive=1.0f; roughness=1.0f;
+                if (i >= hud_vertex_start) metallic=0.2f; // never shaded as sky
             } else if (is_ocean) {
                 roughness=0.16f; metallic=0.025f;
             } else if (g>r*1.08f && g>b*1.08f) {
@@ -3117,7 +3217,7 @@ struct VulkanRenderer::Impl {
             }
             // Effect vertices (negative wind.x) keep the material kind that
             // selects their shader branch.
-            if (vertices[i].wind[0] < 0.0f) continue;
+            if (vertices[i].wind[0] < 0.0f && vertices[i].wind[0] > -6.5f) continue;
             vertices[i].material[0]=roughness;
             vertices[i].material[1]=metallic;
             vertices[i].material[2]=emissive;
@@ -3759,7 +3859,7 @@ struct VulkanRenderer::Impl {
 
         std::array<VkClearValue, 2> clear{};
         clear[0].color = {{0.035f, 0.055f, 0.09f, 1.0f}};
-        clear[1].depthStencil = {1.0f, 0};
+        clear[1].depthStencil = {0.0f, 0};
 
         VkRenderPassBeginInfo render{
             VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
@@ -3801,9 +3901,10 @@ struct VulkanRenderer::Impl {
             const float dy=chunk.center[1]-camera_position[1];
             const float dz=chunk.center[2]-camera_position[2];
             const float distance_squared=dx*dx+dy*dy+dz*dz;
-            const int lod=distance_squared<490000.0f?0:
-                          distance_squared<4000000.0f?1:
-                          distance_squared<25000000.0f?2:3;
+            // Chunks are kilometres wide, so measure to their nearest edge.
+            // Measuring to the centre left coarse ground under the camera.
+            const float edge=std::max(std::sqrt(distance_squared)-chunk.radius,0.0f);
+            const int lod=edge<700.0f?0:edge<2000.0f?1:edge<5000.0f?2:3;
             vkCmdDrawIndexed(command,chunk.index_count[lod],1,
                              chunk.first_index[lod],0,0);
             ++visible_terrain_chunks;

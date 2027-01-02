@@ -34,12 +34,15 @@ float smoothNoise(float x) {
 void main() {
     float time = pushData.cameraTime.w;
     bool isSkyVertex =
-        inMaterial.z > 0.5 && inColor.b > 0.82 && inColor.r < 0.80;
+        inMaterial.z > 0.5 && inMaterial.y < 0.1 &&
+        inColor.b > 0.82 && inColor.r < 0.80;
 
     vec3 animatedPosition = inPosition;
 
     if (isSkyVertex) {
         animatedPosition += pushData.cameraTime.xyz;
+    } else if (inWind.x < -6.5) {
+        // HUD vertices are not animated.
     } else if (inWind.x < -3.5) {
         // Ground decal and flash quad stay put.
     } else if (inWind.x < -2.5) {
@@ -107,12 +110,14 @@ void main() {
     vec4 instancePosition = instanceTransform * vec4(animatedPosition,1.0);
     gl_Position = pushData.transform * instancePosition;
     // Screen flash: the quad is already in clip space.
-    if (inWind.x < -5.5) gl_Position = vec4(inPosition.xy, 0.0, 1.0);
+    if (inWind.x < -5.5 && inWind.x > -6.5) gl_Position = vec4(inPosition.xy, 1.0, 1.0);
+    // HUD sits on the near plane (reversed depth: near = 1).
+    if (inWind.x < -6.5) gl_Position.z = gl_Position.w;
     // The camera-following sky dome is background-only. Pin it to the far
     // depth plane so it cannot write a nearer depth value and hide city
     // buildings or world chunks that are farther than the dome radius.
     if (isSkyVertex) {
-        gl_Position.z = gl_Position.w * 0.99999;
+        gl_Position.z = gl_Position.w * 0.0000001;
     }
     albedo = inColor * inInstanceColor.rgb;
     worldPosition = isSkyVertex ? inPosition : instancePosition.xyz;
