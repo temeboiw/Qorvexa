@@ -971,6 +971,15 @@ struct VulkanRenderer::Impl {
         blend_attachment.colorWriteMask =
             VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
             VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+        // Alpha blending is used by the cinematic test-ground atmosphere.
+        // Opaque world materials continue to output alpha=1.
+        blend_attachment.blendEnable = VK_TRUE;
+        blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+        blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
+        blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        blend_attachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+        blend_attachment.alphaBlendOp = VK_BLEND_OP_ADD;
 
         VkPipelineColorBlendStateCreateInfo blend{
             VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO};
@@ -2852,8 +2861,19 @@ struct VulkanRenderer::Impl {
 
                 // Irregular flame envelope; the shader adds time-varying
                 // surface breakup and the requested two-second growth steps.
-                append_effect_sphere({0.0f,5.0f,-35.0f},{1.0f,1.0f,1.0f},
-                                     {1.0f,0.31f,0.035f},2.0f,-1.0f,0.0f,18,36);
+                append_effect_sphere({0.0f,5.0f,-35.0f},{2.25f,3.0f,2.0f},
+                                     {1.0f,0.31f,0.035f},2.0f,-1.0f,0.0f,20,40);
+                // Offset flame lobes create an uneven, layered silhouette.
+                append_effect_sphere({-1.05f,4.9f,-35.15f},{1.35f,2.35f,1.25f},
+                                     {1.0f,0.20f,0.018f},2.05f,-1.0f,0.19f,14,28);
+                append_effect_sphere({1.10f,5.25f,-34.85f},{1.25f,2.05f,1.30f},
+                                     {1.0f,0.43f,0.045f},2.10f,-1.0f,0.53f,14,28);
+                append_effect_sphere({0.15f,6.35f,-35.0f},{0.92f,1.75f,0.88f},
+                                     {1.0f,0.68f,0.16f},2.15f,-1.0f,0.81f,12,24);
+
+                // A thin warm shimmer shell sits just outside the flame.
+                append_effect_sphere({0.0f,5.0f,-35.0f},{3.55f,4.35f,3.35f},
+                                     {1.0f,0.48f,0.20f},1.4f,-5.0f,0.0f,16,32);
 
                 // Layered smoke billows form a rising, widening column. Each
                 // puff has a different phase and silhouette to avoid one sphere.
@@ -2870,6 +2890,21 @@ struct VulkanRenderer::Impl {
                         {std::cos(angle)*radial,y,-35.0f+std::sin(angle)*radial},
                         {sx,sy,sz},{shade,shade*1.04f,shade*1.08f},
                         2.7f,-2.0f,phase,12,22);
+                }
+
+                // Low, flattened billows create a rolling ground-hugging dust
+                // skirt. Their motion is art-directed and contains no blast model.
+                for(int puff=0;puff<12;++puff) {
+                    const float phase=static_cast<float>(puff)/12.0f;
+                    const float angle=static_cast<float>(puff)*2.39996323f;
+                    const float radius=1.15f+0.42f*static_cast<float>(puff%4);
+                    const float sx=2.15f+0.34f*static_cast<float>(puff%3);
+                    const float sz=1.85f+0.31f*static_cast<float>((puff+1)%3);
+                    const float shade=0.31f+0.035f*static_cast<float>(puff%4);
+                    append_effect_sphere(
+                        {std::cos(angle)*radius,0.82f,-35.0f+std::sin(angle)*radius},
+                        {sx,0.62f,sz},{shade,shade*0.86f,shade*0.69f},
+                        2.9f,-4.0f,phase,10,18);
                 }
 
                 // Small glowing embers are purely decorative particles.
@@ -3560,6 +3595,9 @@ struct VulkanRenderer::Impl {
 
         const float dt = std::clamp(delta_time, 0.0f, 0.05f);
         elapsed_time += dt;
+        // Reserve a time range to identify the isolated test-ground scene in
+        // shaders, without changing the engine's actual animation clock.
+        const float shader_time = elapsed_time + (test_ground ? 100000.0f : 0.0f);
 #ifdef __linux__
         if (teleport_pipe_fd >= 0) {
             char command[128]{};
@@ -3745,7 +3783,7 @@ struct VulkanRenderer::Impl {
         const PushConstants grid_push{
             grid_transform,
             {camera_position[0], camera_position[1],
-             camera_position[2], elapsed_time}
+             camera_position[2], shader_time}
         };
         vkCmdPushConstants(
             command, pipeline_layout,
@@ -3787,7 +3825,7 @@ struct VulkanRenderer::Impl {
         const PushConstants world_push{
             transform,
             {camera_position[0], camera_position[1],
-             camera_position[2], elapsed_time}
+             camera_position[2], shader_time}
         };
         vkCmdPushConstants(
             command, pipeline_layout,
@@ -3798,7 +3836,7 @@ struct VulkanRenderer::Impl {
         // proxy is queried every frame so newly exposed chunks return promptly.
         const PushConstants city_push{
             grid_transform,
-            {camera_position[0],camera_position[1],camera_position[2],elapsed_time}
+            {camera_position[0],camera_position[1],camera_position[2],shader_time}
         };
         vkCmdPushConstants(command,pipeline_layout,
             VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -3851,7 +3889,7 @@ struct VulkanRenderer::Impl {
         const PushConstants hud_push{
             identity,
             {camera_position[0], camera_position[1],
-             camera_position[2], elapsed_time}
+             camera_position[2], shader_time}
         };
         vkCmdPushConstants(command, pipeline_layout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -3864,7 +3902,7 @@ struct VulkanRenderer::Impl {
         const PushConstants thumb_push{
             thumb_transform,
             {camera_position[0], camera_position[1],
-             camera_position[2], elapsed_time}
+             camera_position[2], shader_time}
         };
         vkCmdPushConstants(command, pipeline_layout,
                            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
@@ -3876,7 +3914,7 @@ struct VulkanRenderer::Impl {
             const PushConstants button_push{
                 button_transform,
                 {camera_position[0],camera_position[1],
-                 camera_position[2],elapsed_time}
+                 camera_position[2],shader_time}
             };
             vkCmdPushConstants(command,pipeline_layout,
                 VK_SHADER_STAGE_VERTEX_BIT|VK_SHADER_STAGE_FRAGMENT_BIT,
