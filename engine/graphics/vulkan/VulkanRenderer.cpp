@@ -1238,6 +1238,14 @@ struct VulkanRenderer::Impl {
                                            base,base+2u,base+3u});
         };
 
+        std::vector<InstanceData> building_instances;
+        InstanceData identity_instance{};
+        identity_instance.transform[0]=identity_instance.transform[5]=
+            identity_instance.transform[10]=identity_instance.transform[15]=1.0f;
+        identity_instance.color[0]=identity_instance.color[1]=
+            identity_instance.color[2]=identity_instance.color[3]=1.0f;
+        building_instances.push_back(identity_instance);
+
         if (!test_ground) {
         // A 124 km Finnish-style island. The polar grid concentrates samples
         // near the playable centre and progressively reduces detail towards
@@ -1439,14 +1447,6 @@ struct VulkanRenderer::Impl {
 
         // Leonida-inspired urban regions are split into 4x4-lot spatial chunks.
         // Buildings share one unit-cube mesh and are transformed/tinted per instance.
-        std::vector<InstanceData> building_instances;
-        InstanceData identity_instance{};
-        identity_instance.transform[0]=identity_instance.transform[5]=
-            identity_instance.transform[10]=identity_instance.transform[15]=1.0f;
-        identity_instance.color[0]=identity_instance.color[1]=
-            identity_instance.color[2]=identity_instance.color[3]=1.0f;
-        building_instances.push_back(identity_instance);
-
         struct CityStyle {
             float x;
             float z;
