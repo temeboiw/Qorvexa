@@ -33,6 +33,15 @@ void main() {
 
     if (isSkyVertex) {
         animatedPosition += pushData.cameraTime.xyz;
+    } else if (inWind.x < -0.5) {
+        // Test-ground fireball: grow in discrete two-second stages, then
+        // restart the ten-second visual loop. This is presentation only.
+        const vec3 explosionCenter = vec3(0.0, 5.0, -35.0);
+        float loopTime = mod(max(time, 0.0), 10.0);
+        float growthStage = floor(loopTime / 2.0);
+        float growth = 1.0 + growthStage * 0.80;
+        animatedPosition = explosionCenter +
+            (inPosition - explosionCenter) * growth;
     } else if (inWind.x > 0.001) {
         float height = clamp(inWind.x, 0.0, 1.25);
         float treePhase = inWind.y;
