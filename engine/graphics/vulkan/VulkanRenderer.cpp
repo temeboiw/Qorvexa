@@ -1506,171 +1506,6 @@ struct VulkanRenderer::Impl {
             return instance;
         };
 
-        // Procedural Miami-style house kit. All geometry is generated here:
-        // no downloaded meshes or external model assets are used.
-        const auto add_house_details = [&](float cx,float ground,float cz,
-                                           float width,float height,float depth,
-                                           float yaw,int roof_style,
-                                           const std::array<float,3>& wall,
-                                           float variation,bool garage) {
-            const float cs=std::cos(yaw), sn=std::sin(yaw);
-            const auto point = [&](float x,float y,float z) {
-                return std::array<float,3>{cx+cs*x+sn*z,y,cz-sn*x+cs*z};
-            };
-            const float top=ground+height;
-            const float half_w=width*0.5f;
-            const float half_d=depth*0.5f;
-            const float front=-half_d-0.035f;
-            const std::array<float,3> glass{0.055f,0.19f,0.24f};
-            const std::array<float,3> trim{0.88f,0.83f,0.70f};
-            const std::array<float,3> door{0.20f,0.105f,0.055f};
-            const std::array<float,3> roof_tile = roof_style==2
-                ? std::array<float,3>{0.28f,0.31f,0.31f}
-                : (roof_style==3 ? std::array<float,3>{0.35f,0.37f,0.36f}
-                                 : std::array<float,3>{0.55f,0.19f,0.105f});
-
-            // Recessed-looking front windows with pale stucco surrounds.
-            const float window_y=ground+height*0.48f;
-            const float window_w=std::clamp(width*0.105f,0.78f,1.35f);
-            const float window_h=std::clamp(height*0.25f,0.82f,1.25f);
-            for(float wx : {-width*0.27f,width*0.27f}) {
-                if(garage && wx>0.0f) continue;
-                const float y0=window_y-window_h*0.5f;
-                const float y1=window_y+window_h*0.5f;
-                const float x0=wx-window_w*0.5f, x1=wx+window_w*0.5f;
-                add_quad(point(x0-0.10f,y0-0.10f,front),
-                         point(x1+0.10f,y0-0.10f,front),
-                         point(x1+0.10f,y1+0.10f,front),
-                         point(x0-0.10f,y1+0.10f,front),trim);
-                add_quad(point(x0,y0,front-0.012f),
-                         point(x1,y0,front-0.012f),
-                         point(x1,y1,front-0.012f),
-                         point(x0,y1,front-0.012f),glass);
-                add_quad(point(wx-0.035f,y0,front-0.025f),
-                         point(wx+0.035f,y0,front-0.025f),
-                         point(wx+0.035f,y1,front-0.025f),
-                         point(wx-0.035f,y1,front-0.025f),trim);
-            }
-            // Simple front door, transom and a short entry step.
-            const float door_center=garage?-width*0.22f:0.0f;
-            const float door_half=std::min(0.52f,width*0.09f);
-            add_quad(point(door_center-door_half,ground+0.12f,front-0.035f),
-                     point(door_center+door_half,ground+0.12f,front-0.035f),
-                     point(door_center+door_half,ground+2.05f,front-0.035f),
-                     point(door_center-door_half,ground+2.05f,front-0.035f),door);
-            add_quad(point(door_center-door_half,ground+2.12f,front-0.04f),
-                     point(door_center+door_half,ground+2.12f,front-0.04f),
-                     point(door_center+door_half,ground+2.38f,front-0.04f),
-                     point(door_center-door_half,ground+2.38f,front-0.04f),glass);
-            add_quad(point(door_center-1.0f,ground+0.10f,front-0.75f),
-                     point(door_center+1.0f,ground+0.10f,front-0.75f),
-                     point(door_center+1.0f,ground+0.10f,front+0.08f),
-                     point(door_center-1.0f,ground+0.10f,front+0.08f),
-                     {0.58f,0.55f,0.49f});
-            if(garage) {
-                const float gx0=half_w+0.15f, gx1=half_w+2.95f;
-                const float gy0=ground+0.12f, gy1=ground+2.45f;
-                const float garage_front=-2.94f;
-                add_quad(point(gx0-0.13f,gy0-0.10f,garage_front),
-                         point(gx1+0.13f,gy0-0.10f,garage_front),
-                         point(gx1+0.13f,gy1+0.10f,garage_front),
-                         point(gx0-0.13f,gy1+0.10f,garage_front),trim);
-                add_quad(point(gx0,gy0,garage_front-0.045f),
-                         point(gx1,gy0,garage_front-0.045f),
-                         point(gx1,gy1,garage_front-0.045f),
-                         point(gx0,gy1,garage_front-0.045f),{0.70f,0.71f,0.68f});
-                for(int slat=1;slat<6;++slat) {
-                    const float sy=gy0+(gy1-gy0)*slat/6.0f;
-                    add_quad(point(gx0,sy,garage_front-0.065f),
-                             point(gx1,sy,garage_front-0.065f),
-                             point(gx1,sy+0.035f,garage_front-0.065f),
-                             point(gx0,sy+0.035f,garage_front-0.065f),
-                             {0.42f,0.44f,0.43f});
-                }
-            }
-
-            // Roofs are real low-poly roof planes, not a cube stretched over
-            // the building. Miami mix: barrel-tile hips, gables and flat roofs.
-            const float eave_w=half_w+0.55f;
-            const float eave_d=half_d+0.55f;
-            const float rise=std::clamp(height*0.25f,0.95f,1.85f);
-            if(roof_style==0 || roof_style==3) {
-                const float ridge_d=eave_d*0.42f;
-                const auto lf=point(-eave_w,top,-eave_d);
-                const auto lb=point(-eave_w,top,eave_d);
-                const auto rf=point(eave_w,top,-eave_d);
-                const auto rb=point(eave_w,top,eave_d);
-                const auto r0=point(0.0f,top+rise,-ridge_d);
-                const auto r1=point(0.0f,top+rise,ridge_d);
-                add_quad(lf,lb,r1,r0,roof_tile);
-                add_quad(rf,r0,r1,rb,roof_tile);
-                add_triangle(lf,rf,r0,roof_tile,roof_tile,roof_tile);
-                add_triangle(lb,r1,rb,roof_tile,roof_tile,roof_tile);
-                // Three subtle parallel tile courses on both roof slopes.
-                for(int course=1;course<=3;++course) {
-                    const float t=course*0.22f;
-                    const float x=-eave_w*(1.0f-t);
-                    const float y=top+rise*t+0.025f;
-                    const float z=eave_d*(1.0f-t)+ridge_d*t;
-                    const float z0=-z, z1=z;
-                    const float x2=x+0.10f;
-                    const std::array<float,3> tile_line{0.39f,0.13f,0.075f};
-                    add_quad(point(x,y,z0),point(x2,y+0.025f,z0),
-                             point(x2,y+0.025f,z1),point(x,y,z1),tile_line);
-                    const float xr=eave_w*(1.0f-t);
-                    add_quad(point(xr,y,z0),point(xr-0.10f,y+0.025f,z0),
-                             point(xr-0.10f,y+0.025f,z1),point(xr,y,z1),tile_line);
-                }
-            } else if(roof_style==1) {
-                const auto lf=point(-eave_w,top,-eave_d);
-                const auto rf=point(eave_w,top,-eave_d);
-                const auto lb=point(-eave_w,top,eave_d);
-                const auto rb=point(eave_w,top,eave_d);
-                const auto peak_f=point(0.0f,top+rise,-eave_d);
-                const auto peak_b=point(0.0f,top+rise,eave_d);
-                add_quad(lf,rf,peak_f,peak_f,roof_tile);
-                add_quad(peak_b,peak_b,rb,lb,roof_tile);
-                add_quad(lf,lb,peak_b,peak_f,roof_tile);
-                add_quad(peak_f,peak_b,rb,rf,roof_tile);
-                add_triangle(lf,rf,peak_f,wall,wall,wall);
-                add_triangle(lb,peak_b,rb,wall,wall,wall);
-            } else {
-                const float parapet=0.62f;
-                add_quad(point(-eave_w,top+0.12f,-eave_d),
-                         point(eave_w,top+0.12f,-eave_d),
-                         point(eave_w,top+0.12f,eave_d),
-                         point(-eave_w,top+0.12f,eave_d),roof_tile);
-                add_quad(point(-eave_w,top,-eave_d),point(eave_w,top,-eave_d),
-                         point(eave_w,top+parapet,-eave_d),
-                         point(-eave_w,top+parapet,-eave_d),trim);
-                add_quad(point(eave_w,top,-eave_d),point(eave_w,top,eave_d),
-                         point(eave_w,top+parapet,eave_d),
-                         point(eave_w,top+parapet,-eave_d),trim);
-                add_quad(point(eave_w,top,eave_d),point(-eave_w,top,eave_d),
-                         point(-eave_w,top+parapet,eave_d),
-                         point(eave_w,top+parapet,eave_d),trim);
-                add_quad(point(-eave_w,top,eave_d),point(-eave_w,top,-eave_d),
-                         point(-eave_w,top+parapet,-eave_d),
-                         point(-eave_w,top+parapet,eave_d),trim);
-            }
-
-            // A small covered entry porch makes the silhouette less box-like.
-            if(height<8.5f) {
-                const float porch_y=ground+2.65f;
-                add_quad(point(door_center-1.65f,porch_y,front-1.65f),
-                         point(door_center+1.65f,porch_y,front-1.65f),
-                         point(door_center+1.65f,porch_y+0.08f,front+0.05f),
-                         point(door_center-1.65f,porch_y+0.08f,front+0.05f),
-                         {0.48f,0.25f,0.13f});
-                for(float px : {door_center-1.35f,door_center+1.35f}) {
-                    add_quad(point(px-0.07f,ground,front-1.48f),
-                             point(px+0.07f,ground,front-1.48f),
-                             point(px+0.07f,porch_y,front-1.48f),
-                             point(px-0.07f,porch_y,front-1.48f),trim);
-                }
-            }
-        };
-
         // Centre-line segments of the spawn district: x0, z0, x1, z1, width.
         std::vector<std::array<float,5>> spawn_roads;
         for(const CityStyle& city:cities) {
@@ -2251,10 +2086,25 @@ struct VulkanRenderer::Impl {
                 }
                 return false;
             };
+            std::vector<std::array<float,3>> footprints;
+            for(int gz=-half;gz<=half;++gz) {
+                for(int gx=-half;gx<=half;++gx) {
+                    const bool downtown=city.section==0 && city.group!=2;
+                    if(downtown && ((gz==0 && (gx==0||std::abs(gx)==2)) ||
+                                    (gx==0 && std::abs(gz)==2))) {
+                        const float dx0=city.x+gx*city.spacing,dz0=city.z+gz*city.spacing;
+                        const float tw=city.group==3?23.0f:20.0f;
+                        float bx=dx0,bz=dz0;
+                        if(find_safe_building_site(dx0,dz0,0.7072f*tw+4.0f,
+                                                   city.spacing,bx,bz))
+                            footprints.push_back({bx,bz,0.6f*tw+2.0f});
+                    }
+                    if(is_extra_tower_cell(gx,gz))
+                        footprints.push_back({city.x+(gx+0.5f)*city.spacing,
+                                              city.z+(gz+0.5f)*city.spacing,13.0f});
+                }
+            }
             constexpr int chunk_lots=4;
-            const int home_count=(city.group==1 || city.group==2)?2:
-                ((city.group==0 && city.section==0)?4:
-                 ((city.group==3 && city.section!=0)?2:3));
             for(int gz0=-half;gz0<=half;gz0+=chunk_lots) {
                 for(int gx0=-half;gx0<=half;gx0+=chunk_lots) {
                     CityChunkDraw chunk{};
@@ -2279,158 +2129,6 @@ struct VulkanRenderer::Impl {
                                  (gx==0 && gz==-2));
                             if(city.kind==0 && std::abs(gx)<=1 &&
                                std::abs(gz)<=1 && !skyline_lot) continue;
-
-                            // Compact 62-74 m urban blocks contain a small
-                            // varied group of detached homes, not one monolith.
-                            // Dedicated skyline lots replace houses in the
-                            // five landmark footprints of each major city.
-                            for(int home=0;home<(skyline_lot?0:home_count);++home) {
-                                const float base_seed=std::sin((gx+31)*12.9898f+
-                                    (gz-17)*78.233f+city.kind*19.19f+
-                                    city.group*47.31f+city.section*13.71f+home*37.719f);
-                                const float variation=base_seed-std::floor(base_seed);
-                                const float home_x_sign=home_count==2
-                                    ? (home==0?-1.0f:1.0f)
-                                    : (home%2==0?-1.0f:1.0f);
-                                const float home_z_sign=home_count==2
-                                    ? (home==0?-1.0f:1.0f)
-                                    : (home<2?-1.0f:1.0f);
-                                // Houses belong inside the block, not on the
-                                // road-grid line. Keep a full lot setback from
-                                // both street axes before applying small variation.
-                                const float offset_x=home_x_sign*
-                                    city.spacing*0.40f+(variation-0.5f)*1.2f;
-                                const float offset_z=home_z_sign*
-                                    city.spacing*0.40f+
-                                    (std::sin(base_seed*41.7f)-0.5f)*1.2f;
-                                const float lot_x=city.x+gx*city.spacing+offset_x;
-                                const float lot_z=city.z+gz*city.spacing+offset_z;
-                                const float nearest_road_x=city.x+
-                                    static_cast<float>(gx)*city.spacing;
-                                const float nearest_road_z=city.z+
-                                    static_cast<float>(gz)*city.spacing;
-                                const float to_road_x=nearest_road_x-lot_x;
-                                const float to_road_z=nearest_road_z-lot_z;
-                                float yaw=0.0f;
-                                if(std::abs(to_road_x)<std::abs(to_road_z))
-                                    yaw=to_road_x>0.0f?-1.5707963f:1.5707963f;
-                                else
-                                    yaw=to_road_z>0.0f?3.1415926f:0.0f;
-
-                                const bool two_storey=variation>0.48f;
-                                float height=two_storey
-                                    ? 6.0f+variation*1.65f
-                                    : 3.45f+variation*0.85f;
-                                // A small number of 3-storey walk-ups give
-                                // the neighbourhood a believable Miami mix.
-                                const bool walkup=((city.group==0 && city.section==0) ||
-                                    (city.group==3 && city.section==0)) &&
-                                    std::abs(gx)<5 && std::abs(gz)<5 &&
-                                    variation>0.91f;
-                                if(walkup) height=10.5f+variation*3.0f;
-
-                                const float width=9.0f+variation*4.8f;
-                                const float depth=10.0f+(1.0f-variation)*5.8f;
-                                const bool garage=variation>(city.kind==1?0.34f:
-                                    (city.kind==4?0.28f:0.62f));
-                                const bool has_driveway=garage || variation>0.30f;
-                                const float house_radius=0.5f*std::sqrt(
-                                    width*width+depth*depth)+
-                                    (garage?3.5f:0.0f);
-                                // Reject the entire house/garage footprint if any
-                                // sampled road corridor comes within its safety margin.
-                                if(road_clearance(lot_x,lot_z)<house_radius+2.0f)
-                                    continue;
-                                const float ground=terrain_height(lot_x,lot_z)+0.35f;
-                                const std::array<std::array<float,3>,6> walls{{
-                                    {{0.82f,0.72f,0.57f}},{{0.78f,0.76f,0.67f}},
-                                    {{0.83f,0.58f,0.48f}},{{0.68f,0.75f,0.72f}},
-                                    {{0.86f,0.81f,0.68f}},{{0.71f,0.68f,0.59f}}
-                                }};
-                                auto wall=walls[static_cast<std::size_t>(
-                                    variation*static_cast<float>(walls.size()))%walls.size()];
-                                // Each district gets its own restrained
-                                // architectural palette instead of one city-wide tint.
-                                if(city.group==2) {
-                                    const std::array<std::array<float,3>,4> coast_homes{{
-                                        {{0.88f,0.82f,0.70f}},{{0.72f,0.82f,0.80f}},
-                                        {{0.84f,0.72f,0.61f}},{{0.91f,0.87f,0.76f}}
-                                    }};
-                                    wall=coast_homes[static_cast<std::size_t>(
-                                        home+city.section)%coast_homes.size()];
-                                } else if(city.kind==1) {
-                                    wall=home%2==0?std::array<float,3>{0.86f,0.78f,0.65f}
-                                                  :std::array<float,3>{0.79f,0.72f,0.61f};
-                                } else if(city.kind==2) {
-                                    const std::array<std::array<float,3>,3> calle{{
-                                        {{0.82f,0.61f,0.53f}},{{0.68f,0.76f,0.70f}},
-                                        {{0.79f,0.70f,0.57f}}
-                                    }};
-                                    wall=calle[static_cast<std::size_t>(home)%calle.size()];
-                                } else if(city.kind==3) {
-                                    wall=home%2==0?std::array<float,3>{0.84f,0.86f,0.82f}
-                                                  :std::array<float,3>{0.67f,0.78f,0.81f};
-                                } else if(city.kind==4) {
-                                    wall=home%2==0?std::array<float,3>{0.68f,0.69f,0.66f}
-                                                  :std::array<float,3>{0.75f,0.72f,0.65f};
-                                }
-                                const int roof_style=city.kind==1
-                                    ? (variation>0.62f?1:0)
-                                    : (city.kind==2
-                                        ? (home%3==0?2:(variation>0.65f?1:0))
-                                        : (city.kind==3
-                                            ? (variation>0.72f?2:0)
-                                            : (city.kind==4
-                                                ? (variation>0.5f?2:1)
-                                                : static_cast<int>(variation*17.0f+home*3.0f)%4)));
-                                const InstanceData house=make_instance(
-                                    lot_x,ground+height*0.5f,lot_z,
-                                    width,height,depth,wall,yaw);
-                                building_instances.push_back(house);
-                                add_house_details(lot_x,ground,lot_z,width,height,depth,
-                                                  yaw,roof_style,wall,variation,garage);
-                                if(walkup) far_instances.push_back(house);
-
-                                const float cs=std::cos(yaw), sn=std::sin(yaw);
-                                const auto yard_point=[&](float lx,float y,float lz) {
-                                    return std::array<float,3>{lot_x+cs*lx+sn*lz,y,
-                                                               lot_z-sn*lx+cs*lz};
-                                };
-                                if(garage) {
-                                    const float garage_local_x=width*0.5f+1.55f;
-                                    const float garage_x=lot_x+cs*garage_local_x;
-                                    const float garage_z=lot_z-sn*garage_local_x;
-                                    const InstanceData garage_body=make_instance(
-                                        garage_x,ground+1.38f,garage_z,
-                                        3.1f,2.76f,5.8f,wall,yaw);
-                                    building_instances.push_back(garage_body);
-                                    add_quad(yard_point(width*0.5f,ground+2.82f,-3.0f),
-                                             yard_point(width*0.5f+3.1f,ground+2.82f,-3.0f),
-                                             yard_point(width*0.5f+3.1f,ground+2.82f,3.0f),
-                                             yard_point(width*0.5f,ground+2.82f,3.0f),
-                                             {0.48f,0.43f,0.34f});
-                                }
-                                if(has_driveway) {
-                                    const float road_distance=std::min(
-                                        std::abs(to_road_x),std::abs(to_road_z));
-                                    const float drive_length=std::clamp(
-                                        road_distance-depth*0.5f-9.0f,1.0f,20.0f);
-                                    const float drive_width=garage?3.15f:2.35f;
-                                    const float yard_y=ground+0.065f;
-                                    const float front_start=-depth*0.5f-0.12f;
-                                    const float front_end=front_start-drive_length;
-                                    add_quad(yard_point(-drive_width*0.5f,yard_y,front_start),
-                                             yard_point(drive_width*0.5f,yard_y,front_start),
-                                             yard_point(drive_width*0.5f,yard_y,front_end),
-                                             yard_point(-drive_width*0.5f,yard_y,front_end),
-                                             {0.48f,0.48f,0.45f});
-                                }
-                                add_quad(yard_point(-width*0.42f,ground+0.035f,-depth*0.5f-0.7f),
-                                         yard_point(width*0.42f,ground+0.035f,-depth*0.5f-0.7f),
-                                         yard_point(width*0.42f,ground+0.035f,-depth*0.5f-2.0f),
-                                         yard_point(-width*0.42f,ground+0.035f,-depth*0.5f-2.0f),
-                                         {0.19f,0.34f,0.17f});
-                            }
 
                             // Five purpose-built skyline buildings anchor each
                             // major city. Coral Bay (group 2) deliberately stays
@@ -2579,33 +2277,108 @@ struct VulkanRenderer::Impl {
                                 }
                             }
 
-                            // Sparse neighbourhood shops / low-rise apartments
-                            // sit at selected intersections, never as giant towers.
-                            if((city.group==0 && city.section==0 &&
-                                std::abs(gx)<6 && std::abs(gz)<6 && ((gx+gz)%3==0)) ||
-                               (city.group==1 && gx%3==0 && gz%2==0) ||
-                               (city.group==2 && gx%3==0 && gz%3==0) ||
-                               (city.group==3 && gx%3==0 && gz%3==0) ||
-                               (city.group==0 && city.kind==4 &&
-                                std::abs(gx)<5 && std::abs(gz)<5 && ((gx+gz)%4==0))) {
-                                const float seed=std::sin(gx*23.17f+gz*61.91f);
+                            // Paved ground: city blocks are concrete, not lawn.
+                            {
+                                constexpr int tiles=4;
+                                const float tile=city.spacing/tiles;
+                                const float x0=city.x+(gx-0.5f)*city.spacing;
+                                const float z0=city.z+(gz-0.5f)*city.spacing;
+                                const auto paving=[&](float x,float z) {
+                                    return std::array<float,3>{x,terrain_height(x,z)+0.5f,z};
+                                };
+                                for(int i=0;i<tiles;++i)
+                                    for(int j=0;j<tiles;++j) {
+                                        const float px=x0+i*tile,pz=z0+j*tile;
+                                        add_quad(paving(px,pz),paving(px,pz+tile),
+                                                 paving(px+tile,pz+tile),paving(px+tile,pz),
+                                                 {0.27f,0.27f,0.26f});
+                                    }
+                            }
+
+                            // Dense street-wall infill: fill every lot that
+                            // clears the roads, facing the nearest street.
+                            constexpr int lots=4;
+                            const float lot=city.spacing/lots;
+                            for(int i=0;i<lots;++i)
+                            for(int j=0;j<lots;++j) {
+                                const float x=city.x+(gx-0.5f)*city.spacing+(i+0.5f)*lot;
+                                const float z=city.z+(gz-0.5f)*city.spacing+(j+0.5f)*lot;
+                                const float seed=std::sin(x*12.9898f+z*78.233f)*437.5453f;
                                 const float v=seed-std::floor(seed);
-                                const float h=city.group==2?5.5f+v*4.0f:
-                                    (city.group==3?8.0f+v*7.0f:
-                                     (city.kind==4?5.5f+v*3.0f:
-                                      (city.kind==2?7.0f+v*4.0f:10.0f+v*5.0f)));
-                                const float desired_x=city.x+gx*city.spacing;
-                                const float desired_z=city.z+gz*city.spacing;
-                                float bx=desired_x,bz=desired_z;
-                                if(find_safe_building_site(desired_x,desired_z,
-                                    12.0f,city.spacing,bx,bz)) {
-                                    const auto colour=std::array<float,3>{0.70f,0.68f,0.61f};
-                                    const auto block=make_instance(
-                                        bx,terrain_height(bx,bz)+h*0.5f+0.35f,bz,
-                                        15.0f,h,18.0f,colour,(v-0.5f)*0.18f);
-                                    building_instances.push_back(block);
-                                    if(h>=12.0f) far_instances.push_back(block);
+                                const float seed2=std::sin(x*39.346f+z*11.135f)*231.17f;
+                                const float v2=seed2-std::floor(seed2);
+                                // Keep the spawn point open.
+                                if(x*x+z*z<24.0f*24.0f) continue;
+
+                                float nearest=std::numeric_limits<float>::max();
+                                float clearance=nearest,yaw=0.0f;
+                                for(const RoadPath& road:road_paths) {
+                                    for(std::size_t k=0;k+1<road.points.size();++k) {
+                                        const auto& p0=road.points[k];
+                                        const auto& p1=road.points[k+1];
+                                        const float dx=p1[0]-p0[0],dz=p1[1]-p0[1];
+                                        const float len2=std::max(dx*dx+dz*dz,0.0001f);
+                                        const float t=std::clamp(((x-p0[0])*dx+(z-p0[1])*dz)/len2,0.0f,1.0f);
+                                        const float ex=x-p0[0]-t*dx,ez=z-p0[1]-t*dz;
+                                        const float d2=ex*ex+ez*ez;
+                                        const float edge=road.width*0.5f+3.0f;
+                                        if(d2>=(clearance+edge)*(clearance+edge) && d2>=nearest) continue;
+                                        const float d=std::sqrt(d2);
+                                        clearance=std::min(clearance,d-edge);
+                                        if(d2<nearest) {
+                                            nearest=d2;
+                                            yaw=std::atan2(-dz,dx);
+                                        }
+                                    }
                                 }
+                                // Largest square footprint that fits this lot.
+                                const float size=std::min({lot-1.0f+v2*2.0f,
+                                                           clearance*1.38f,17.0f});
+                                if(size<7.0f) continue;
+
+                                const float radius=size*0.5f;
+                                bool taken=false;
+                                for(const auto& f:footprints) {
+                                    const float dx=x-f[0],dz=z-f[1],gap=radius+f[2]+0.3f;
+                                    if(dx*dx+dz*dz<gap*gap) { taken=true; break; }
+                                }
+                                if(taken) continue;
+                                footprints.push_back({x,z,radius});
+
+                                // Taller toward the district centre.
+                                const float core=std::clamp(1.0f-
+                                    std::sqrt(static_cast<float>(gx*gx+gz*gz))/
+                                    std::max(half,1),0.0f,1.0f);
+                                float height=8.0f+v*12.0f;
+                                if(city.group==2) height=7.0f+v*9.0f;
+                                else if(city.kind==0) height+=core*(18.0f+v2*v2*55.0f);
+                                else height+=core*v2*14.0f;
+
+                                const std::array<std::array<float,3>,7> facades{{
+                                    {{0.62f,0.34f,0.25f}},{{0.74f,0.66f,0.52f}},
+                                    {{0.55f,0.57f,0.60f}},{{0.80f,0.77f,0.70f}},
+                                    {{0.36f,0.46f,0.56f}},{{0.70f,0.52f,0.38f}},
+                                    {{0.45f,0.40f,0.37f}}
+                                }};
+                                const auto facade=facades[static_cast<std::size_t>(
+                                    v*97.0f+city.kind)%facades.size()];
+                                const float ground=terrain_height(x,z)+0.4f;
+                                const auto add_box=[&](float y,float h,float w,
+                                    const std::array<float,3>& colour,bool keep_far) {
+                                    const InstanceData box=make_instance(x,y,z,w,h,w,colour,yaw);
+                                    building_instances.push_back(box);
+                                    if(keep_far) far_instances.push_back(box);
+                                };
+                                add_box(ground+height*0.5f,height,size,facade,height>=16.0f);
+                                // Window bands, shopfront and roof plant are
+                                // instances, so they cost almost no memory.
+                                const float step=height>30.0f?6.0f:3.4f;
+                                for(float y=5.0f;y<height-1.5f;y+=step)
+                                    add_box(ground+y,1.5f,size+0.12f,{0.10f,0.17f,0.23f},false);
+                                add_box(ground+1.6f,2.6f,size+0.16f,{0.07f,0.09f,0.11f},false);
+                                add_box(ground+height+0.25f,0.5f,size+0.35f,{0.22f,0.22f,0.23f},false);
+                                if(v2>0.45f)
+                                    add_box(ground+height+1.4f,2.0f,size*0.38f,{0.50f,0.50f,0.49f},false);
                             }
                         }
                     }
