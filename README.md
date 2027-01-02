@@ -750,3 +750,20 @@ non-human target boards, and a raised traversal ramp. Launching without
 ## Test-ground explosion visual loop
 
 Launch with `./build/Qorvexa --testground` to see a non-destructive visual fireball in the test range. Its radius increases at 0, 2, 4, 6 and 8 seconds, then resets at 10 seconds and repeats. The effect uses a small static mesh animated in the vertex shader; it does not simulate explosive pressure, damage, or destructive forces. Normal open-world launch is unchanged.
+
+
+## Explosion V2 test ground
+
+Launch with `./build/Qorvexa --testground` to view the looping cinematic effect.
+The ten-second visual cycle has five two-second fire-growth beats, a smooth
+return to its initial envelope, layered turbulent flame lobes, rising and
+widening smoke billows, a rolling ground-level dust skirt, decorative embers,
+and a translucent warm heat-shimmer shell. A short-lived orange local-light
+term illuminates nearby test-ground surfaces and fades before the loop resets.
+
+The fire, smoke, dust, embers, heat shimmer and local glow are art-directed
+rendering effects. They are not a physical combustion, pressure, blast-damage
+or fragmentation simulation. Heat shimmer is a translucent visual approximation,
+not screen-space refraction of the rendered scene. The current effect uses
+layered proxy meshes with procedural shader shading rather than a full
+volume-texture raymarch.
