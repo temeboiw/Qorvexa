@@ -2797,6 +2797,53 @@ struct VulkanRenderer::Impl {
                      {68.0f,5.0f,58.0f},{48.0f,5.0f,58.0f},
                      {0.39f,0.42f,0.45f});
             block(58.0f,68.0f,24.0f,5.0f,20.0f,{0.32f,0.35f,0.38f});
+
+            // A purely visual, non-destructive explosion effect for the test
+            // range. Its radius advances in five two-second stages and resets
+            // every ten seconds. No blast forces or damage are simulated.
+            {
+                constexpr int rings=14;
+                constexpr int segments=28;
+                constexpr float pi=3.14159265359f;
+                const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
+                for(int ring=0;ring<=rings;++ring) {
+                    const float v=static_cast<float>(ring)/static_cast<float>(rings);
+                    const float latitude=(v-0.5f)*pi;
+                    const float radial=std::cos(latitude);
+                    for(int segment=0;segment<=segments;++segment) {
+                        const float u=static_cast<float>(segment)/static_cast<float>(segments);
+                        const float longitude=u*2.0f*pi;
+                        const std::array<float,3> normal{
+                            radial*std::cos(longitude),std::sin(latitude),
+                            radial*std::sin(longitude)};
+                        const float rim=std::clamp(1.0f-std::abs(normal[1])*0.78f,0.0f,1.0f);
+                        const std::array<float,3> colour{
+                            1.0f,0.24f+0.58f*(1.0f-rim),0.025f+0.10f*(1.0f-rim)};
+                        Vertex vertex{};
+                        vertex.position[0]=normal[0];
+                        vertex.position[1]=5.0f+normal[1];
+                        vertex.position[2]=-35.0f+normal[2];
+                        vertex.color[0]=colour[0];
+                        vertex.color[1]=colour[1];
+                        vertex.color[2]=colour[2];
+                        vertex.normal[0]=normal[0];
+                        vertex.normal[1]=normal[1];
+                        vertex.normal[2]=normal[2];
+                        vertex.material={0.72f,2.0f,1.0f};
+                        vertex.wind={-1.0f,0.0f,0.0f,0.0f};
+                        vertices.push_back(vertex);
+                    }
+                }
+                for(int ring=0;ring<rings;++ring) {
+                    for(int segment=0;segment<segments;++segment) {
+                        const std::uint32_t a=base+static_cast<std::uint32_t>(ring*(segments+1)+segment);
+                        const std::uint32_t b=a+1u;
+                        const std::uint32_t d=a+static_cast<std::uint32_t>(segments+1);
+                        const std::uint32_t e=d+1u;
+                        indices.insert(indices.end(),{a,d,b,b,d,e});
+                    }
+                }
+            }
             camera_position={0.0f,1.72f,88.0f};
             camera_yaw=0.0f;
             camera_pitch=-0.035f;
@@ -3904,7 +3951,12 @@ struct VulkanRenderer::Impl {
     }
 };
 
-void VulkanRenderer::SetTestGround(bool enabled) noexcept\n{\n    if (impl_ && !impl_->initialized) impl_->test_ground = enabled;\n}\n\nVulkanRenderer::VulkanRenderer()
+void VulkanRenderer::SetTestGround(bool enabled) noexcept
+{
+    if (impl_ && !impl_->initialized) impl_->test_ground = enabled;
+}
+
+VulkanRenderer::VulkanRenderer()
     : impl_(std::make_unique<Impl>())
 {
 }
