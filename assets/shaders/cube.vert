@@ -33,6 +33,27 @@ void main() {
 
     if (isSkyVertex) {
         animatedPosition += pushData.cameraTime.xyz;
+    } else if (inWind.x < -4.5) {
+        // Heat-haze shell: tiny, fast, irregular deformations suggest shimmer.
+        const vec3 center = vec3(0.0,5.0,-35.0);
+        vec3 local = inPosition-center;
+        float shimmer = sin(time*13.0+inPosition.y*3.7+inWind.y*6.2831)*0.018 +
+                        sin(time*8.1+inPosition.x*4.9)*0.012;
+        animatedPosition = center + local*(1.0+shimmer);
+    } else if (inWind.x < -3.5) {
+        // Ground dust rolls outward, lifts slightly, and returns to its
+        // starting shape at the end of each ten-second visual cycle.
+        const vec3 center = vec3(0.0,5.0,-35.0);
+        float loopTime = mod(max(time,0.0),10.0);
+        float phase = inWind.y*6.2831853;
+        vec3 local = inPosition-center;
+        float expansion = 0.82 + 0.12*loopTime;
+        local.xz *= expansion;
+        local.x += sin(time*1.1+phase)*0.24;
+        local.z += cos(time*0.9+phase)*0.24;
+        local.y *= 1.0 + 0.025*sin(time*2.0+phase);
+        local.y += 0.10*sin(time*1.4+phase);
+        animatedPosition = center+local;
     } else if (inWind.x < -2.5) {
         // Decorative ember drift: buoyant-looking rise and gentle sideways
         // wandering, with a ten-second reset for the test-ground loop.
@@ -47,6 +68,8 @@ void main() {
         float growthStage = floor(loopTime/2.0);
         float phase = inWind.y*6.2831853;
         float age = loopTime;
+        float lifeIn = smoothstep(0.0,0.35,loopTime);
+        float lifeOut = 1.0-smoothstep(8.8,10.0,loopTime);
         float widening = 1.0 + growthStage*0.105;
         vec3 local = inPosition - vec3(0.0,5.0,-35.0);
         local.xz *= widening;
@@ -55,7 +78,7 @@ void main() {
             sin(time*0.71 + inPosition.x*1.17 - phase)*0.16;
         local.x += turbulence + sin(time*0.38+phase)*0.22;
         local.z += cos(time*0.43+phase)*0.20;
-        local.y += age*(0.12+0.035*inWind.y);
+        local.y += age*(0.12+0.035*inWind.y)*lifeIn*lifeOut;
         animatedPosition = vec3(0.0,5.0,-35.0)+local;
         animatedPosition += normalize(inNormal)*turbulence*0.16;
     } else if (inWind.x < -0.5) {
@@ -64,7 +87,12 @@ void main() {
         const vec3 explosionCenter = vec3(0.0, 5.0, -35.0);
         float loopTime = mod(max(time, 0.0), 10.0);
         float growthStage = floor(loopTime / 2.0);
-        float growth = 1.0 + growthStage * 0.80;
+        float stageProgress = fract(loopTime / 2.0);
+        float stagedGrowth = 1.0 + growthStage*0.56 + stageProgress*0.18;
+        // Five two-second growth beats, followed by a smooth return to the
+        // initial envelope during the final 1.2 seconds of the loop.
+        float reset = 1.0-smoothstep(8.8,10.0,loopTime);
+        float growth = mix(1.0,stagedGrowth,reset);
         vec3 local = inPosition-explosionCenter;
         float flicker = 1.0 +
             0.075*sin(time*8.0+inPosition.y*3.1+inPosition.x*2.7) +
