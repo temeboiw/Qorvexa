@@ -14,6 +14,15 @@ layout(location=0) out vec4 outColor;
 const float PI = 3.14159265359;
 const vec3 SUN_DIRECTION = normalize(vec3(-0.40, 0.52, -0.75));
 
+float sceneTime() {
+    float encoded = pushData.cameraTime.w;
+    return encoded > 50000.0 ? encoded-100000.0 : encoded;
+}
+
+bool testGroundEffectsEnabled() {
+    return sceneTime() > 50000.0;
+}
+
 float hash31(vec3 p) {
     p = fract(p * 0.1031);
     p += dot(p, p.yzx + 33.33);
@@ -303,8 +312,8 @@ vec3 integrateVolumetricFog(vec3 surfaceColour, vec3 rayOrigin, vec3 rayEnd) {
         float altitude = max(samplePosition.y, 0.0);
         float verticalFalloff = exp(-altitude / 1550.0);
         float weatherWave = 0.5 + 0.25 *
-            sin(samplePosition.x * 0.00031 + pushData.cameraTime.w * 0.018) +
-            0.25 * sin(samplePosition.z * 0.00027 - pushData.cameraTime.w * 0.013);
+            sin(samplePosition.x * 0.00031 + sceneTime() * 0.018) +
+            0.25 * sin(samplePosition.z * 0.00027 - sceneTime() * 0.013);
         float density = 0.000075 * verticalFalloff *
                         (0.82 + 0.36 * weatherWave);
         float stepTransmittance = exp(-density * stepLength);
@@ -396,7 +405,7 @@ vec3 atmosphericSky(vec3 direction) {
 
     // The local volumetric cloud layer remains part of the surface-world sky.
     // Cloud coverage and density are controlled inside the cloud renderer.
-    sky = renderVolumetricClouds(direction, sky, pushData.cameraTime.w);
+    sky = renderVolumetricClouds(direction, sky, sceneTime());
 
     return sky;
 }
@@ -414,39 +423,67 @@ void main() {
             outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);
         } else if (material.y > 3.0) {
             // Hot, short-lived decorative embers.
-            float flicker = 1.25 + 0.75*sin(pushData.cameraTime.w*17.0+worldPosition.y*8.0);
+            float flicker = 1.25 + 0.75*sin(sceneTime()*17.0+worldPosition.y*8.0);
             outColor = vec4(aces(albedo*flicker*2.2),1.0);
+        } else if (material.y > 2.8) {
+            // Semi-transparent ground dust: broad, low-frequency rolling
+            // structure with warm light near the ground plane.
+            float t=sceneTime();
+            float n=noise3(worldPosition*0.34+vec3(t*0.08,0.0,-t*0.05));
+            float loopTime=mod(max(t,0.0),10.0);
+            float fade=smoothstep(0.0,0.45,loopTime)*
+                       (1.0-smoothstep(8.7,10.0,loopTime));
+            float density=clamp(0.24+n*0.30,0.08,0.58);
+            vec3 dust=mix(vec3(0.17,0.12,0.085),vec3(0.47,0.34,0.22),n);
+            outColor=vec4(aces(dust*1.15),density*fade);
         } else if (material.y > 2.5) {
-            // Opaque layered smoke billows with animated procedural shading.
+            // Semi-transparent rising smoke billows with animated turbulence.
             // Noise and rim light create a volumetric impression without a
             // physically calibrated gas or combustion simulation.
-            float t = pushData.cameraTime.w;
+            float t = sceneTime();
             float n0 = noise3(worldPosition*0.48+vec3(0.0,t*0.075,0.0));
             float n1 = noise3(worldPosition*1.35+vec3(t*0.11,0.0,-t*0.06));
-            float density = clamp(0.55+n0*0.42+n1*0.20,0.12,1.0);
+            float density = clamp(0.48+n0*0.38+n1*0.20,0.10,0.92);
+            float loopTime=mod(max(t,0.0),10.0);
+            float life=smoothstep(0.0,0.35,loopTime)*
+                       (1.0-smoothstep(8.8,10.0,loopTime));
             vec3 viewDir = normalize(pushData.cameraTime.xyz-worldPosition);
             float rim = pow(1.0-max(dot(normalize(worldNormal),viewDir),0.0),2.0);
             vec3 smokeBase = mix(vec3(0.055,0.061,0.070),
                                  vec3(0.31,0.30,0.28),density);
             smokeBase += vec3(0.10,0.085,0.065)*rim;
             float lightVariation = 0.78+0.22*max(normalize(worldNormal).y,0.0);
-            outColor = vec4(aces(smokeBase*lightVariation),1.0);
+            outColor = vec4(aces(smokeBase*lightVariation),
+                            clamp((0.20+density*0.34)*life,0.0,0.58));
+        } else if (material.y > 1.3) {
+            // Warm refractive-looking air shimmer. This is a stylized
+            // translucent heat layer, not screen-space scene refraction.
+            float t=sceneTime();
+            float n=noise3(worldPosition*3.1+vec3(t*0.7,-t*1.2,t*0.4));
+            float ripple=0.5+0.5*sin(t*12.0+worldPosition.y*5.0+n*4.0);
+            float loopTime=mod(max(t,0.0),10.0);
+            float fade=1.0-smoothstep(8.5,10.0,loopTime);
+            vec3 haze=mix(vec3(1.0,0.18,0.025),vec3(1.0,0.72,0.31),ripple);
+            outColor=vec4(aces(haze*(0.18+n*0.10)),0.055*fade);
         } else if (material.y > 1.5) {
             // Flickering orange-white core and turbulent outer flame shading.
-            float t = pushData.cameraTime.w;
+            float t = sceneTime();
+            float loopTime=mod(max(t,0.0),10.0);
+            float life=smoothstep(0.0,0.35,loopTime)*
+                       (1.0-smoothstep(8.8,10.0,loopTime));
             float n = noise3(worldPosition*2.8+vec3(0.0,-t*1.7,t*0.55));
             float pulse = 1.0+0.20*sin(t*9.0+worldPosition.y*2.8);
             float heat = clamp(0.70+n*0.48+pulse*0.22,0.35,1.65);
             vec3 flame = mix(vec3(1.0,0.12,0.012),
                              vec3(1.0,0.88,0.30),
                              clamp(0.35+n*0.65,0.0,1.0));
-            outColor = vec4(aces(flame*heat*1.9),1.0);
+            outColor = vec4(aces(flame*heat*1.9),life);
         } else if (material.y > 0.5) {
             // Traffic signals use opposing 18-second phases: green for 8 s,
             // amber for 2 s, then red for 8 s. The second direction is offset
             // by 10 seconds so crossing approaches do not show green together.
             float phaseOffset = material.y > 0.9 ? 10.0 : 0.0;
-            float signalPhase = mod(pushData.cameraTime.w + phaseOffset, 18.0);
+            float signalPhase = mod(sceneTime() + phaseOffset, 18.0);
             bool redAspect = albedo.r > 0.7 && albedo.g < 0.25;
             bool greenAspect = albedo.g > 0.5 && albedo.r < 0.25;
             bool activeAspect = redAspect ? signalPhase >= 10.0 :
@@ -491,6 +528,18 @@ void main() {
     vec3 ambient = base*vec3(0.22,0.34,0.48)*skyFill;
 
     vec3 surfaceColour = direct + ambient;
+    // A short-lived local orange light illuminates nearby test-ground
+    // geometry. It is gated by the test-ground time marker and never appears
+    // in the normal open world.
+    if(testGroundEffectsEnabled()) {
+        float loopTime=mod(max(sceneTime(),0.0),10.0);
+        float lightFade=1.0-smoothstep(8.4,10.0,loopTime);
+        float lightPulse=0.76+0.24*sin(loopTime*2.8);
+        vec3 lightVector=worldPosition-vec3(0.0,5.0,-35.0);
+        float lightDistance=length(lightVector);
+        float attenuation=exp(-(lightDistance*lightDistance)/(2.0*18.0*18.0));
+        surfaceColour += vec3(3.8,1.30,0.30)*attenuation*lightPulse*lightFade;
+    }
     vec3 foggedColour = integrateVolumetricFog(
         surfaceColour, pushData.cameraTime.xyz, worldPosition);
     outColor = vec4(aces(foggedColour),1.0);
