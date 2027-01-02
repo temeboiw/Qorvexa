@@ -20,7 +20,7 @@ float sceneTime() {
 }
 
 bool testGroundEffectsEnabled() {
-    return sceneTime() > 50000.0;
+    return pushData.cameraTime.w > 50000.0;
 }
 
 float hash31(vec3 p) {
@@ -455,7 +455,7 @@ void main() {
             float lightVariation = 0.78+0.22*max(normalize(worldNormal).y,0.0);
             outColor = vec4(aces(smokeBase*lightVariation),
                             clamp((0.20+density*0.34)*life,0.0,0.58));
-        } else if (material.y > 1.3) {
+        } else if (material.y > 1.3 && material.y < 1.5) {
             // Warm refractive-looking air shimmer. This is a stylized
             // translucent heat layer, not screen-space scene refraction.
             float t=sceneTime();
