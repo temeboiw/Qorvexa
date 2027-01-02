@@ -547,6 +547,8 @@ vec4 screenFlash() {
     return vec4(mix(vec3(1.0,0.6,0.25), vec3(1.0,0.97,0.9), exp(-t*7.0)), alpha);
 }
 
+layout(location=4) in vec3 localPosition;
+
 void main() {
     float rough = clamp(material.x,0.045,1.0);
     float metal = clamp(material.y,0.0,1.0);
@@ -613,6 +615,56 @@ void main() {
     // Both sides of thin walls are drawn: light the side being looked at.
     if (dot(N,V) < 0.0) { N = -N; H = normalize(V+L); }
 
+    // ---- Car materials: textures are computed from car-space position -----
+    int carTexture = material.z < -0.5 ? int(-material.z + 0.5) : 0;
+    float lampGlow = 0.0, clearCoat = 0.0;
+    if (carTexture > 0) {
+        vec3 p = localPosition;
+        base = albedo;
+        if (carTexture == 8) { // soft contact shadow
+            vec2 d = vec2(p.x/1.15, p.z/2.6);
+            outColor = vec4(0.0, 0.0, 0.0, 0.62*(1.0-smoothstep(0.35, 1.0, length(d*d*d*d*0.6+d*d*0.7))));
+            return;
+        }
+        if (carTexture == 7) { // window: tinted, more mirror-like at a glance
+            float edge = pow(1.0-abs(dot(N,V)), 3.0);
+            vec3 sky = mix(vec3(0.55,0.62,0.68), vec3(0.22,0.38,0.60), clamp(reflect(-V,N).y,0.0,1.0));
+            outColor = vec4(aces(mix(base*0.35, sky, 0.35+0.65*edge)), 0.22+0.6*edge);
+            return;
+        }
+        if (carTexture == 1) { // metallic paint with flakes and clear coat
+            base *= 0.9 + 0.22*hash31(floor(p*260.0));
+            rough = 0.28; metal = 0.35; clearCoat = 1.0;
+        } else if (carTexture == 2) { // tyre: circumferential grooves and blocks
+            float angle = atan(p.z, p.y), radius = length(p.yz);
+            float groove = step(0.72, fract(p.x*17.0));
+            float block = step(0.82, fract(angle*11.0 + abs(p.x)*22.0));
+            base = vec3(0.022)*(1.0 - 0.6*max(groove, block)*step(0.31, radius));
+            base += vec3(0.012)*step(0.5, fract(radius*70.0))*step(radius, 0.30);
+            rough = 0.9; metal = 0.0;
+        } else if (carTexture == 3) { // leather grain and stitched seams
+            base *= 0.82 + 0.36*noise3(p*90.0);
+            float seam = step(0.96, fract(p.x*9.0)) * step(0.5, fract(p.z*45.0 + p.y*45.0));
+            base = mix(base, vec3(0.45,0.36,0.25), seam*0.6);
+            rough = 0.55; metal = 0.0;
+        } else if (carTexture == 4) { // grained trim
+            base *= 0.75 + 0.5*noise3(p*160.0);
+            rough = 0.7; metal = 0.0;
+        } else if (carTexture == 5) { // number plate lettering
+            float cell = floor((p.x+0.20)*18.0);
+            float glyph = step(0.38, hash31(vec3(cell, floor(p.y*55.0), floor(p.x*90.0))));
+            if (abs(p.x) < 0.19 && abs(p.y+0.08) < 0.035 && fract((p.x+0.20)*18.0) > 0.22)
+                base = mix(base, vec3(0.02,0.03,0.08), glyph);
+            rough = 0.4; metal = 0.0;
+        } else if (carTexture == 6) { // tail lamp, material.x is the brake pedal
+            base *= 0.7 + 0.5*step(0.25, fract(p.x*38.0));
+            lampGlow = 0.12 + 1.9*material.x;
+            rough = 0.2; metal = 0.0;
+        } else { // chrome, alloy and screens
+            rough = 0.22; metal = 0.75;
+        }
+    }
+
     vec3 F0 = mix(vec3(0.04),base,metal);
     vec3 F = fresnelSchlick(max(dot(H,V),0.0),F0);
     float D = distributionGGX(N,H,rough);
@@ -643,6 +695,14 @@ void main() {
         float lightDistance=length(lightVector);
         float attenuation=exp(-(lightDistance*lightDistance)/(2.0*18.0*18.0));
         surfaceColour += vec3(3.8,1.30,0.30)*attenuation*lightPulse*lightFade;
+    }
+    surfaceColour += base*lampGlow;
+    if (clearCoat > 0.0) { // sharp sky and sun reflection on top of the paint
+        vec3 r = reflect(-V, N);
+        vec3 env = r.y > 0.0 ? mix(vec3(0.60,0.65,0.70), vec3(0.20,0.36,0.62), r.y)
+                             : mix(vec3(0.30,0.28,0.25), vec3(0.06), -r.y);
+        float f = 0.05 + 0.95*pow(1.0-max(dot(N,V),0.0), 5.0);
+        surfaceColour = mix(surfaceColour, env, f) + vec3(2.5)*pow(max(dot(r,L),0.0), 300.0);
     }
     vec3 foggedColour = integrateVolumetricFog(
         surfaceColour, pushData.cameraTime.xyz, worldPosition);

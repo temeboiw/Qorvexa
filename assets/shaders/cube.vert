@@ -11,6 +11,9 @@ layout(std430, set=0, binding=0) readonly buffer Explosion {
     vec4 debris[140];
 } sim;
 
+layout(std430, set=0, binding=1) readonly buffer Cars { mat4 part[32]; } cars;
+layout(location=4) out vec3 localPosition;
+
 layout(location=0) in vec3 inPosition;
 layout(location=1) in vec3 inColor;
 layout(location=2) in vec3 inNormal;
@@ -41,6 +44,9 @@ void main() {
 
     if (isSkyVertex) {
         animatedPosition += pushData.cameraTime.xyz;
+    } else if (inWind.x < -7.5) {
+        // Car parts are placed by their own simulated matrix.
+        animatedPosition = (cars.part[int(inWind.y + 0.5)]*vec4(inPosition,1.0)).xyz;
     } else if (inWind.x < -6.5) {
         // HUD vertices are not animated.
     } else if (inWind.x < -3.5) {
@@ -112,7 +118,7 @@ void main() {
     // Screen flash: the quad is already in clip space.
     if (inWind.x < -5.5 && inWind.x > -6.5) gl_Position = vec4(inPosition.xy, 1.0, 1.0);
     // HUD sits on the near plane (reversed depth: near = 1).
-    if (inWind.x < -6.5) gl_Position.z = gl_Position.w;
+    if (inWind.x < -6.5 && inWind.x > -7.5) gl_Position.z = gl_Position.w;
     // The camera-following sky dome is background-only. Pin it to the far
     // depth plane so it cannot write a nearer depth value and hide city
     // buildings or world chunks that are farther than the dome radius.
@@ -123,5 +129,13 @@ void main() {
     worldPosition = isSkyVertex ? inPosition : instancePosition.xyz;
     worldNormal = normalize(mat3(instanceTransform) * inNormal);
     material = inMaterial;
+    localPosition = inPosition;
+    if (inWind.x < -7.5) {
+        int slot = int(inWind.y + 0.5);
+        worldNormal = mat3(cars.part[slot])*inNormal;
+        // Brake lamps: the car's state slot carries the pedal.
+        if (inMaterial.z > -6.5 && inMaterial.z < -5.5)
+            material.x = cars.part[(slot/8)*8+7][0][0];
+    }
     if (inWind.x < -2.5 && inWind.x > -3.5) albedo = vec3(sim.debris[int(inWind.y + 0.5)].w);
 }

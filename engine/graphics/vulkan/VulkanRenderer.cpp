@@ -1,6 +1,7 @@
 #include "graphics/vulkan/VulkanRenderer.hpp"
 #include "graphics/vulkan/TextureStreamer.hpp"
 #include "graphics/effects/ExplosionSim.hpp"
+#include "vehicles/VehicleModel.hpp"
 
 #define VK_USE_PLATFORM_XLIB_KHR
 #include <vulkan/vulkan.h>
@@ -318,6 +319,16 @@ struct VulkanRenderer::Impl {
     VkPipeline occlusion_pipeline = VK_NULL_HANDLE;
     VkPipeline effect_pipeline = VK_NULL_HANDLE; // blended, no depth writes
     ExplosionSim explosion;
+    // AI cars: physics, their matrices and their index ranges.
+    Vehicles::Traffic traffic;
+    VkBuffer car_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory car_memory = VK_NULL_HANDLE;
+    void* car_mapped = nullptr;
+    std::uint32_t car_first_index = 0, car_index_count = 0;
+    std::uint32_t car_glass_first = 0, car_glass_count = 0;
+    std::vector<float> road_heights; // grid under the driving loop
+    float road_grid_x = 0, road_grid_z = 0;
+    int road_grid_width = 0, road_grid_depth = 0;
     VkBuffer explosion_buffer = VK_NULL_HANDLE;
     VkDeviceMemory explosion_memory = VK_NULL_HANDLE;
     void* explosion_mapped = nullptr;
@@ -700,21 +711,98 @@ struct VulkanRenderer::Impl {
 
     // Storage buffer holding the simulated particles. One frame is in flight,
     // so it is safe to rewrite after waiting on the fence.
+    // A loop around four downtown streets, in the right-hand lane.
+    template<class Paths, class Surface>
+    void BuildDrivingLoop(const Paths& paths, int road_half, const Surface& surface)
+    {
+        using Vehicles::V3;
+        const auto street=[&](int line,int pair) { // pair 0: west-east, 2: north-south
+            std::vector<V3> out;
+            const std::size_t first=static_cast<std::size_t>((line+road_half)*4+pair);
+            for(std::size_t p=first;p<first+2;++p)
+                for(std::size_t i=0;i+1<paths[p].points.size();++i) {
+                    const V3 a{paths[p].points[i][0],0,paths[p].points[i][1]};
+                    const V3 b{paths[p].points[i+1][0],0,paths[p].points[i+1][1]};
+                    const int steps=std::max(1,static_cast<int>(Vehicles::Length(b-a)));
+                    for(int k=0;k<steps;++k) out.push_back(a+(b-a)*(static_cast<float>(k)/steps));
+                }
+            return out;
+        };
+        const std::array<std::vector<V3>,4> sides{street(-2,0),street(1,2),street(1,0),street(-2,2)};
+        const auto meet=[](const std::vector<V3>& a,const std::vector<V3>& b) {
+            std::pair<int,int> best{0,0};
+            float nearest=1.0e12f;
+            for(int i=0;i<static_cast<int>(a.size());++i)
+                for(int j=0;j<static_cast<int>(b.size());++j) {
+                    const V3 d=a[i]-b[j];
+                    if(Vehicles::Dot(d,d)<nearest) { nearest=Vehicles::Dot(d,d); best={i,j}; }
+                }
+            return best;
+        };
+        std::vector<V3> loop;
+        for(int k=0;k<4;++k) {
+            const int from=meet(sides[(k+3)%4],sides[k]).second;
+            const int to=meet(sides[k],sides[(k+1)%4]).first;
+            const int step=to>from?1:-1;
+            for(int i=from;i!=to;i+=step) loop.push_back(sides[k][i]);
+        }
+        const int n=static_cast<int>(loop.size());
+        if(n<100) return;
+        std::vector<V3> round(n); // soften the corners, then move into the lane
+        for(int i=0;i<n;++i) {
+            V3 sum{};
+            for(int k=-9;k<=9;++k) sum=sum+loop[((i+k)%n+n)%n];
+            round[i]=sum*(1.0f/19.0f);
+        }
+        float x0=1.0e9f,z0=1.0e9f,x1=-1.0e9f,z1=-1.0e9f;
+        traffic.route.points.clear();
+        for(int i=0;i<n;++i) {
+            const V3 f=Vehicles::Normal(round[(i+1)%n]-round[(i+n-1)%n]);
+            V3 q=round[i]+V3{-f.z,0,f.x}*2.8f;
+            q.y=surface(q.x,q.z)+0.82f;
+            traffic.route.points.push_back(q);
+            x0=std::min(x0,q.x);x1=std::max(x1,q.x);z0=std::min(z0,q.z);z1=std::max(z1,q.z);
+        }
+        road_grid_x=x0-10.0f;road_grid_z=z0-10.0f;
+        road_grid_width=static_cast<int>((x1-x0+20.0f)/2.0f)+2;
+        road_grid_depth=static_cast<int>((z1-z0+20.0f)/2.0f)+2;
+        road_heights.resize(static_cast<std::size_t>(road_grid_width)*road_grid_depth);
+        for(int z=0;z<road_grid_depth;++z)
+            for(int x=0;x<road_grid_width;++x)
+                road_heights[static_cast<std::size_t>(z)*road_grid_width+x]=
+                    surface(road_grid_x+x*2.0f,road_grid_z+z*2.0f)+0.82f;
+        traffic.ground=[this](float x,float z) {
+            const float u=std::clamp((x-road_grid_x)/2.0f,0.0f,road_grid_width-1.001f);
+            const float v=std::clamp((z-road_grid_z)/2.0f,0.0f,road_grid_depth-1.001f);
+            const int i=static_cast<int>(u),j=static_cast<int>(v);
+            const float fx=u-i,fz=v-j;
+            const float* row=&road_heights[static_cast<std::size_t>(j)*road_grid_width+i];
+            return (row[0]*(1-fx)+row[1]*fx)*(1-fz)+
+                   (row[road_grid_width]*(1-fx)+row[road_grid_width+1]*fx)*fz;
+        };
+        traffic.Reset();
+    }
+
     bool CreateExplosionResources()
     {
         if (explosion_set != VK_NULL_HANDLE) return true;
         const ExplosionSim::Gpu empty{};
         if (!CreateBuffer(sizeof(empty), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &empty,
                           explosion_buffer, explosion_memory, &explosion_mapped)) return false;
+        const std::array<Vehicles::Matrix,Vehicles::Traffic::Count*Vehicles::PartCount> noCars{};
+        if (!CreateBuffer(sizeof(noCars), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, noCars.data(),
+                          car_buffer, car_memory, &car_mapped)) return false;
         VkDescriptorSetLayoutBinding binding{};
         binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         binding.descriptorCount = 1;
         binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         VkDescriptorSetLayoutCreateInfo set_layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        set_layout.bindingCount = 1;
-        set_layout.pBindings = &binding;
+        std::array<VkDescriptorSetLayoutBinding,2> bindings{binding, binding};
+        bindings[1].binding = 1;
+        set_layout.bindingCount = 2;
+        set_layout.pBindings = bindings.data();
         if (vkCreateDescriptorSetLayout(device, &set_layout, nullptr, &explosion_set_layout) != VK_SUCCESS) return false;
-        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 2};
         VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
         pool.maxSets = 1;
         pool.poolSizeCount = 1;
@@ -731,6 +819,10 @@ struct VulkanRenderer::Impl {
         write.descriptorCount = 1;
         write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
         write.pBufferInfo = &info;
+        vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        const VkDescriptorBufferInfo cars{car_buffer, 0, VK_WHOLE_SIZE};
+        write.dstBinding = 1;
+        write.pBufferInfo = &cars;
         vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
         return true;
     }
@@ -1658,7 +1750,7 @@ struct VulkanRenderer::Impl {
                 const auto q=bezier(t);
                 travelled+=std::hypot(q[0]-last[0],q[1]-last[1]);
                 last=q;
-                const float step=city_distance(q[0],q[1])<700.0f?30.0f:200.0f;
+                const float step=city_distance(q[0],q[1])<500.0f?48.0f:320.0f;
                 if(travelled>=step || i==fine) { add_point(t); travelled=0.0f; }
             }
             decks.push_back(std::move(deck));
@@ -1859,6 +1951,7 @@ struct VulkanRenderer::Impl {
                                            road.points[i+1][0],road.points[i+1][1],road.width});
 
             if(city.group==0 && city.section==0) {
+                BuildDrivingLoop(road_paths, road_half, surface);
                 for(const RoadPath& road:road_paths)
                     for(std::size_t i=0;i+1<road.points.size();++i)
                         spawn_roads.push_back({road.points[i][0],road.points[i][1],
@@ -2834,7 +2927,7 @@ struct VulkanRenderer::Impl {
                     add_quad(point(0,off,low),point(1,off,low),point(1,off,high),point(0,off,high),colour);
                 };
                 strip(0,1,-half,half,0.0f,asphalt_dark);
-                if(length<45.0f) // worn wheel paths in every lane
+                if(length<70.0f) // worn wheel paths in every lane
                     for(float side:{-1.0f,1.0f}) for(int lane=0;lane<d.lanes;++lane)
                         for(float wheel:{-0.85f,0.85f}) {
                             const float off=side*(median+(lane+0.5f)*d.laneWidth)+wheel;
@@ -2851,11 +2944,11 @@ struct VulkanRenderer::Impl {
                     strip(0,1,edge-0.1f,edge+0.1f,0.06f,paint_white);
                     for(int lane=1;lane<d.lanes;++lane) {
                         const float off=side*(median+lane*d.laneWidth);
-                        if(length>45.0f) { strip(0,1,off-0.07f,off+0.07f,0.06f,paint_white); continue; }
+                        if(length>70.0f) { strip(0,1,off-0.07f,off+0.07f,0.06f,paint_white); continue; }
                         // 4 m dashes every 10 m, continuous across segments.
-                        for(float at=std::floor(distance/10.0f)*10.0f;at<distance+length;at+=10.0f) {
+                        for(float at=std::floor(distance/16.0f)*16.0f;at<distance+length;at+=16.0f) {
                             const float f0=std::clamp((at-distance)/length,0.0f,1.0f);
-                            const float f1=std::clamp((at+4.0f-distance)/length,0.0f,1.0f);
+                            const float f1=std::clamp((at+6.0f-distance)/length,0.0f,1.0f);
                             if(f1>f0) strip(f0,f1,off-0.07f,off+0.07f,0.06f,paint_white);
                         }
                     }
@@ -3454,6 +3547,32 @@ struct VulkanRenderer::Impl {
                 std::max<std::uint64_t>(32ull*1024ull*1024ull,
                     (largest_local_heap/5ull)*2ull))
             : 160ull*1024ull*1024ull;
+        if(!traffic.route.points.empty()) {
+            using Vehicles::V3;
+            const std::array<V3,4> paints{V3{0.45f,0.025f,0.02f},V3{0.02f,0.07f,0.22f},
+                                          V3{0.62f,0.64f,0.66f},V3{0.025f,0.028f,0.03f}};
+            const std::array<float,4> lengths{0.94f,1.0f,1.02f,1.08f};
+            const std::array<float,4> roofs{0.0f,-0.03f,0.03f,0.14f};
+            std::vector<std::uint32_t> solid,glass;
+            for(int c=0;c<Vehicles::Traffic::Count;++c)
+                for(const auto& m:Vehicles::BuildModel(paints[c],lengths[c],roofs[c])) {
+                    Vertex v{};
+                    v.position[0]=m.position.x;v.position[1]=m.position.y;v.position[2]=m.position.z;
+                    v.normal[0]=m.normal.x;v.normal[1]=m.normal.y;v.normal[2]=m.normal.z;
+                    v.color[0]=m.colour.x;v.color[1]=m.colour.y;v.color[2]=m.colour.z;
+                    v.material[2]=-m.texture;
+                    v.wind[0]=-8.0f;
+                    v.wind[1]=static_cast<float>(c*Vehicles::PartCount+m.part);
+                    (m.blended?glass:solid).push_back(static_cast<std::uint32_t>(vertices.size()));
+                    vertices.push_back(v);
+                }
+            car_first_index=static_cast<std::uint32_t>(indices.size());
+            car_index_count=static_cast<std::uint32_t>(solid.size());
+            indices.insert(indices.end(),solid.begin(),solid.end());
+            car_glass_first=static_cast<std::uint32_t>(indices.size());
+            car_glass_count=static_cast<std::uint32_t>(glass.size());
+            indices.insert(indices.end(),glass.begin(),glass.end());
+        }
         const std::uint64_t world_bytes=
             vertices.size()*sizeof(Vertex)+indices.size()*sizeof(std::uint32_t)+
             building_instances.size()*sizeof(InstanceData);
@@ -3887,6 +4006,16 @@ struct VulkanRenderer::Impl {
             explosion.Update(elapsed_time, *static_cast<ExplosionSim::Gpu*>(explosion_mapped));
         }
 
+        if (car_index_count > 0 && !test_ground) {
+            traffic.Update(dt);
+            auto* matrices = static_cast<Vehicles::Matrix*>(car_mapped);
+            for (int c = 0; c < Vehicles::Traffic::Count; ++c) {
+                const auto& car = traffic.cars[c];
+                Vehicles::Pose(car, traffic.ground(car.position.x, car.position.z),
+                               matrices + c*Vehicles::PartCount);
+            }
+        }
+
         const std::array<VkBuffer,2> vertex_buffers{{vertex_buffer,instance_buffer}};
         const std::array<VkDeviceSize,2> vertex_offsets{{0,0}};
         vkCmdBindVertexBuffers(command,0,static_cast<std::uint32_t>(vertex_buffers.size()),
@@ -3945,6 +4074,9 @@ struct VulkanRenderer::Impl {
             command, pipeline_layout,
             VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0, sizeof(PushConstants), &world_push);
+        if (car_index_count > 0) {
+            vkCmdDrawIndexed(command, car_index_count, 1, car_first_index, 0, 0);
+        }
         // City chunks use instanced unit-cube geometry. A previous-frame
         // occlusion result can suppress hidden chunks; an invisible bounding
         // proxy is queried every frame so newly exposed chunks return promptly.
@@ -4006,6 +4138,16 @@ struct VulkanRenderer::Impl {
                 VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                 0, sizeof(PushConstants), &world_push);
             vkCmdDrawIndexed(command, effect_index_count, 1, effect_first_index, 0, 0);
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        }
+
+        // Windows and contact shadows blend over everything behind them.
+        if (effect_pipeline != VK_NULL_HANDLE && car_glass_count > 0) {
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, effect_pipeline);
+            vkCmdPushConstants(command, pipeline_layout,
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                0, sizeof(PushConstants), &world_push);
+            vkCmdDrawIndexed(command, car_glass_count, 1, car_glass_first, 0, 0);
             vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         }
 
@@ -4109,6 +4251,8 @@ struct VulkanRenderer::Impl {
             }
 
             if (occlusion_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, occlusion_pipeline, nullptr);
+            if (car_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, car_buffer, nullptr);
+            if (car_memory != VK_NULL_HANDLE) vkFreeMemory(device, car_memory, nullptr);
             if (explosion_pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, explosion_pool, nullptr);
             if (explosion_set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, explosion_set_layout, nullptr);
             if (explosion_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, explosion_buffer, nullptr);
