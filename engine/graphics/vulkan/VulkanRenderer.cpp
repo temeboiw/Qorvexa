@@ -2871,10 +2871,6 @@ struct VulkanRenderer::Impl {
                 append_effect_sphere({0.15f,6.35f,-35.0f},{0.92f,1.75f,0.88f},
                                      {1.0f,0.68f,0.16f},2.15f,-1.0f,0.81f,12,24);
 
-                // A thin warm shimmer shell sits just outside the flame.
-                append_effect_sphere({0.0f,5.0f,-35.0f},{3.55f,4.35f,3.35f},
-                                     {1.0f,0.48f,0.20f},1.4f,-5.0f,0.0f,16,32);
-
                 // Layered smoke billows form a rising, widening column. Each
                 // puff has a different phase and silhouette to avoid one sphere.
                 for(int puff=0;puff<9;++puff) {
@@ -2920,6 +2916,11 @@ struct VulkanRenderer::Impl {
                         {1.0f,0.34f+0.45f*phase,0.035f},
                         3.2f,-3.0f,phase,4,7);
                 }
+
+                // Draw the translucent shimmer last so it does not depth-mask
+                // the flame, rising smoke, dust skirt or ember particles.
+                append_effect_sphere({0.0f,5.0f,-35.0f},{3.55f,4.35f,3.35f},
+                                     {1.0f,0.48f,0.20f},1.4f,-5.0f,0.0f,16,32);
             }
             camera_position={0.0f,1.72f,88.0f};
             camera_yaw=0.0f;
