@@ -2798,55 +2798,92 @@ struct VulkanRenderer::Impl {
                      {0.39f,0.42f,0.45f});
             block(58.0f,68.0f,24.0f,5.0f,20.0f,{0.32f,0.35f,0.38f});
 
-            // A purely visual, non-destructive explosion effect for the test
-            // range. Its radius advances in five two-second stages and resets
-            // every ten seconds. No blast forces or damage are simulated.
+            // Cinematic, visual-only fire and smoke test effect. All motion is
+            // authored for rendering; it does not model real explosive chemistry,
+            // pressure, damage or fragmentation.
             {
-                constexpr int rings=14;
-                constexpr int segments=28;
                 constexpr float pi=3.14159265359f;
-                const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
-                for(int ring=0;ring<=rings;++ring) {
-                    const float v=static_cast<float>(ring)/static_cast<float>(rings);
-                    const float latitude=(v-0.5f)*pi;
-                    const float radial=std::cos(latitude);
-                    for(int segment=0;segment<=segments;++segment) {
-                        const float u=static_cast<float>(segment)/static_cast<float>(segments);
-                        const float longitude=u*2.0f*pi;
-                        const std::array<float,3> normal{
-                            radial*std::cos(longitude),std::sin(latitude),
-                            radial*std::sin(longitude)};
-                        const float rim=std::clamp(1.0f-std::abs(normal[1])*0.78f,0.0f,1.0f);
-                        const std::array<float,3> colour{
-                            1.0f,0.24f+0.58f*(1.0f-rim),0.025f+0.10f*(1.0f-rim)};
-                        Vertex vertex{};
-                        vertex.position[0]=normal[0];
-                        vertex.position[1]=5.0f+normal[1];
-                        vertex.position[2]=-35.0f+normal[2];
-                        vertex.color[0]=colour[0];
-                        vertex.color[1]=colour[1];
-                        vertex.color[2]=colour[2];
-                        vertex.normal[0]=normal[0];
-                        vertex.normal[1]=normal[1];
-                        vertex.normal[2]=normal[2];
-                        vertex.material[0]=0.72f;
-                        vertex.material[1]=2.0f;
-                        vertex.material[2]=1.0f;
-                        vertex.wind[0]=-1.0f;
-                        vertex.wind[1]=0.0f;
-                        vertex.wind[2]=0.0f;
-                        vertex.wind[3]=0.0f;
-                        vertices.push_back(vertex);
+                auto append_effect_sphere=[&](const std::array<float,3>& center,
+                                               const std::array<float,3>& scale,
+                                               const std::array<float,3>& colour,
+                                               float material_kind,float motion_kind,
+                                               float phase,int rings,int segments) {
+                    const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
+                    for(int ring=0;ring<=rings;++ring) {
+                        const float v=static_cast<float>(ring)/static_cast<float>(rings);
+                        const float latitude=(v-0.5f)*pi;
+                        const float radial=std::cos(latitude);
+                        for(int segment=0;segment<=segments;++segment) {
+                            const float u=static_cast<float>(segment)/static_cast<float>(segments);
+                            const float longitude=u*2.0f*pi;
+                            const std::array<float,3> normal{
+                                radial*std::cos(longitude),std::sin(latitude),
+                                radial*std::sin(longitude)};
+                            Vertex vertex{};
+                            vertex.position[0]=center[0]+normal[0]*scale[0];
+                            vertex.position[1]=center[1]+normal[1]*scale[1];
+                            vertex.position[2]=center[2]+normal[2]*scale[2];
+                            vertex.color[0]=colour[0];
+                            vertex.color[1]=colour[1];
+                            vertex.color[2]=colour[2];
+                            vertex.normal[0]=normal[0];
+                            vertex.normal[1]=normal[1];
+                            vertex.normal[2]=normal[2];
+                            vertex.material[0]=0.72f;
+                            vertex.material[1]=material_kind;
+                            vertex.material[2]=1.0f;
+                            vertex.wind[0]=motion_kind;
+                            vertex.wind[1]=phase;
+                            vertex.wind[2]=0.0f;
+                            vertex.wind[3]=0.0f;
+                            vertices.push_back(vertex);
+                        }
                     }
+                    for(int ring=0;ring<rings;++ring) {
+                        for(int segment=0;segment<segments;++segment) {
+                            const std::uint32_t a=base+static_cast<std::uint32_t>(ring*(segments+1)+segment);
+                            const std::uint32_t b=a+1u;
+                            const std::uint32_t d=a+static_cast<std::uint32_t>(segments+1);
+                            const std::uint32_t e=d+1u;
+                            indices.insert(indices.end(),{a,d,b,b,d,e});
+                        }
+                    }
+                };
+
+                // Irregular flame envelope; the shader adds time-varying
+                // surface breakup and the requested two-second growth steps.
+                append_effect_sphere({0.0f,5.0f,-35.0f},{1.0f,1.0f,1.0f},
+                                     {1.0f,0.31f,0.035f},2.0f,-1.0f,0.0f,18,36);
+
+                // Layered smoke billows form a rising, widening column. Each
+                // puff has a different phase and silhouette to avoid one sphere.
+                for(int puff=0;puff<9;++puff) {
+                    const float phase=static_cast<float>(puff)/9.0f;
+                    const float angle=static_cast<float>(puff)*2.39996323f;
+                    const float radial=0.45f+0.18f*static_cast<float>(puff%3);
+                    const float y=7.0f+static_cast<float>(puff)*1.55f;
+                    const float sx=1.65f+0.22f*static_cast<float>(puff%4);
+                    const float sy=2.0f+0.16f*static_cast<float>(puff%3);
+                    const float sz=1.55f+0.20f*static_cast<float>((puff+1)%4);
+                    const float shade=0.19f+0.035f*static_cast<float>(puff%4);
+                    append_effect_sphere(
+                        {std::cos(angle)*radial,y,-35.0f+std::sin(angle)*radial},
+                        {sx,sy,sz},{shade,shade*1.04f,shade*1.08f},
+                        2.7f,-2.0f,phase,12,22);
                 }
-                for(int ring=0;ring<rings;++ring) {
-                    for(int segment=0;segment<segments;++segment) {
-                        const std::uint32_t a=base+static_cast<std::uint32_t>(ring*(segments+1)+segment);
-                        const std::uint32_t b=a+1u;
-                        const std::uint32_t d=a+static_cast<std::uint32_t>(segments+1);
-                        const std::uint32_t e=d+1u;
-                        indices.insert(indices.end(),{a,d,b,b,d,e});
-                    }
+
+                // Small glowing embers are purely decorative particles.
+                for(int ember=0;ember<32;++ember) {
+                    const float phase=static_cast<float>(ember)/32.0f;
+                    const float angle=static_cast<float>(ember)*2.39996323f;
+                    const float radius=0.65f+0.75f*static_cast<float>(ember%5)/4.0f;
+                    const float y=4.2f+0.22f*static_cast<float>(ember%7);
+                    const float size=0.045f+0.018f*static_cast<float>(ember%3);
+                    append_effect_sphere(
+                        {std::cos(angle)*radius,y,-35.0f+std::sin(angle)*radius},
+                        {size,size*1.7f,size},
+                        {1.0f,0.34f+0.45f*phase,0.035f},
+                        3.2f,-3.0f,phase,4,7);
                 }
             }
             camera_position={0.0f,1.72f,88.0f};
