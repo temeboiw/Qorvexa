@@ -2829,8 +2829,13 @@ struct VulkanRenderer::Impl {
                         vertex.normal[0]=normal[0];
                         vertex.normal[1]=normal[1];
                         vertex.normal[2]=normal[2];
-                        vertex.material={0.72f,2.0f,1.0f};
-                        vertex.wind={-1.0f,0.0f,0.0f,0.0f};
+                        vertex.material[0]=0.72f;
+                        vertex.material[1]=2.0f;
+                        vertex.material[2]=1.0f;
+                        vertex.wind[0]=-1.0f;
+                        vertex.wind[1]=0.0f;
+                        vertex.wind[2]=0.0f;
+                        vertex.wind[3]=0.0f;
                         vertices.push_back(vertex);
                     }
                 }
