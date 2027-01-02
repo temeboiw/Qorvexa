@@ -4,6 +4,13 @@ layout(push_constant) uniform PushConstants {
     vec4 cameraTime;
 } pushData;
 
+struct Puff { vec4 posRadius; vec4 params; }; // params: heat, density, kind, seed
+layout(std430, set=0, binding=0) readonly buffer Explosion {
+    vec4 info; // puff count, loop time
+    Puff puffs[64];
+    vec4 debris[140];
+} sim;
+
 layout(location=0) in vec3 inPosition;
 layout(location=1) in vec3 inColor;
 layout(location=2) in vec3 inNormal;
@@ -34,20 +41,9 @@ void main() {
     if (isSkyVertex) {
         animatedPosition += pushData.cameraTime.xyz;
     } else if (inWind.x < -3.5) {
-        // Ground decal stays put.
+        // Ground decal and flash quad stay put.
     } else if (inWind.x < -2.5) {
-        // Embers burst outward, fall under gravity and settle on the ground.
-        float t = mod(time > 50000.0 ? time-100000.0 : time, 10.0);
-        float h1 = fract(inWind.y*17.31), h2 = fract(inWind.y*41.77);
-        float angle = inWind.y*613.0;
-        float speed = 3.0 + 9.0*h1;
-        float age = max(t - h2*0.35, 0.0);
-        float travel = speed*(1.0-exp(-age*0.9))/0.9;
-        animatedPosition.xz += vec2(cos(angle),sin(angle))*travel;
-        animatedPosition.y = max(
-            inPosition.y + (5.0+11.0*h2)*age - 4.9*age*age, 0.12+(inPosition.y-2.0));
-        // Burnt-out embers collapse to nothing.
-        if (age > 1.5+3.0*h1) animatedPosition = vec3(0.0,-100.0,-35.0);
+        animatedPosition = inPosition + sim.debris[int(inWind.y + 0.5)].xyz;
     } else if (inWind.x < -0.5) {
         // Volume bounds stay put; all motion happens in the fragment shader.
     } else if (inWind.x > 0.001) {
@@ -110,6 +106,8 @@ void main() {
     mat4 instanceTransform = mat4(inInstance0,inInstance1,inInstance2,inInstance3);
     vec4 instancePosition = instanceTransform * vec4(animatedPosition,1.0);
     gl_Position = pushData.transform * instancePosition;
+    // Screen flash: the quad is already in clip space.
+    if (inWind.x < -5.5) gl_Position = vec4(inPosition.xy, 0.0, 1.0);
     // The camera-following sky dome is background-only. Pin it to the far
     // depth plane so it cannot write a nearer depth value and hide city
     // buildings or world chunks that are farther than the dome radius.
@@ -120,4 +118,5 @@ void main() {
     worldPosition = isSkyVertex ? inPosition : instancePosition.xyz;
     worldNormal = normalize(mat3(instanceTransform) * inNormal);
     material = inMaterial;
+    if (inWind.x < -2.5 && inWind.x > -3.5) albedo = vec3(sim.debris[int(inWind.y + 0.5)].w);
 }

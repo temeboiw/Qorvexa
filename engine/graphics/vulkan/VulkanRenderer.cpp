@@ -1,5 +1,6 @@
 #include "graphics/vulkan/VulkanRenderer.hpp"
 #include "graphics/vulkan/TextureStreamer.hpp"
+#include "graphics/effects/ExplosionSim.hpp"
 
 #define VK_USE_PLATFORM_XLIB_KHR
 #include <vulkan/vulkan.h>
@@ -314,6 +315,13 @@ struct VulkanRenderer::Impl {
     VkDeviceMemory instance_memory = VK_NULL_HANDLE;
     VkPipeline occlusion_pipeline = VK_NULL_HANDLE;
     VkPipeline effect_pipeline = VK_NULL_HANDLE; // blended, no depth writes
+    ExplosionSim explosion;
+    VkBuffer explosion_buffer = VK_NULL_HANDLE;
+    VkDeviceMemory explosion_memory = VK_NULL_HANDLE;
+    void* explosion_mapped = nullptr;
+    VkDescriptorSetLayout explosion_set_layout = VK_NULL_HANDLE;
+    VkDescriptorPool explosion_pool = VK_NULL_HANDLE;
+    VkDescriptorSet explosion_set = VK_NULL_HANDLE;
     std::uint32_t effect_first_index = 0;
     std::uint32_t effect_index_count = 0;
     VkQueryPool city_occlusion_queries = VK_NULL_HANDLE;
@@ -688,6 +696,43 @@ struct VulkanRenderer::Impl {
         return UINT32_MAX;
     }
 
+    // Storage buffer holding the simulated particles. One frame is in flight,
+    // so it is safe to rewrite after waiting on the fence.
+    bool CreateExplosionResources()
+    {
+        if (explosion_set != VK_NULL_HANDLE) return true;
+        const ExplosionSim::Gpu empty{};
+        if (!CreateBuffer(sizeof(empty), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, &empty,
+                          explosion_buffer, explosion_memory, &explosion_mapped)) return false;
+        VkDescriptorSetLayoutBinding binding{};
+        binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        binding.descriptorCount = 1;
+        binding.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo set_layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
+        set_layout.bindingCount = 1;
+        set_layout.pBindings = &binding;
+        if (vkCreateDescriptorSetLayout(device, &set_layout, nullptr, &explosion_set_layout) != VK_SUCCESS) return false;
+        const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1};
+        VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
+        pool.maxSets = 1;
+        pool.poolSizeCount = 1;
+        pool.pPoolSizes = &size;
+        if (vkCreateDescriptorPool(device, &pool, nullptr, &explosion_pool) != VK_SUCCESS) return false;
+        VkDescriptorSetAllocateInfo allocate{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO};
+        allocate.descriptorPool = explosion_pool;
+        allocate.descriptorSetCount = 1;
+        allocate.pSetLayouts = &explosion_set_layout;
+        if (vkAllocateDescriptorSets(device, &allocate, &explosion_set) != VK_SUCCESS) return false;
+        const VkDescriptorBufferInfo info{explosion_buffer, 0, sizeof(empty)};
+        VkWriteDescriptorSet write{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET};
+        write.dstSet = explosion_set;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        write.pBufferInfo = &info;
+        vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
+        return true;
+    }
+
     bool CreateBuffer(
         VkDeviceSize size,
         VkBufferUsageFlags usage,
@@ -999,6 +1044,13 @@ struct VulkanRenderer::Impl {
             VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         layout.pushConstantRangeCount = 1;
         layout.pPushConstantRanges = &push_range;
+        if (!CreateExplosionResources()) {
+            vkDestroyShaderModule(device, vertex, nullptr);
+            vkDestroyShaderModule(device, fragment, nullptr);
+            return false;
+        }
+        layout.setLayoutCount = 1;
+        layout.pSetLayouts = &explosion_set_layout;
 
         if (vkCreatePipelineLayout(
                 device, &layout, nullptr, &pipeline_layout) != VK_SUCCESS) {
@@ -2841,24 +2893,25 @@ struct VulkanRenderer::Impl {
                         {base,base+1u,base+2u,base,base+2u,base+3u});
                 };
                 // Ground scorch, fire glow and shockwave.
-                effect_quad({{{-26,0.04f,-61},{26,0.04f,-61},{26,0.04f,-9},{-26,0.04f,-9}}},
+                effect_quad({{{-60,0.04f,-95},{60,0.04f,-95},{60,0.04f,25},{-60,0.04f,25}}},
                             2.9f,-4.0f,0.0f);
                 // Volume bounds: keep in sync with BOX_MIN/BOX_MAX in cube.frag.
-                const float x0=-12,x1=12,y0=0,y1=28,z0=-47,z1=-23;
+                const float x0=-40,x1=40,y0=0,y1=60,z0=-75,z1=5;
                 effect_quad({{{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0}}},2.0f,-1.0f,0.0f);
                 effect_quad({{{x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1}}},2.0f,-1.0f,0.0f);
                 effect_quad({{{x0,y0,z0},{x0,y0,z1},{x0,y1,z1},{x0,y1,z0}}},2.0f,-1.0f,0.0f);
                 effect_quad({{{x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0}}},2.0f,-1.0f,0.0f);
                 effect_quad({{{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}}},2.0f,-1.0f,0.0f);
-                // Embers: small crosses thrown along ballistic paths by the shader.
-                for(int ember=0;ember<90;++ember) {
-                    const float phase=(static_cast<float>(ember)+0.5f)/90.0f;
-                    const float r=0.05f+0.03f*static_cast<float>(ember%3);
-                    effect_quad({{{-r,2.0f,-35},{0,2.0f-r,-35},{r,2.0f,-35},{0,2.0f+r,-35}}},
-                                3.2f,-3.0f,phase);
-                    effect_quad({{{0,2.0f,-35-r},{0,2.0f-r,-35},{0,2.0f,-35+r},{0,2.0f+r,-35}}},
-                                3.2f,-3.0f,phase);
+                // Debris: small crosses placed by the simulation. Corners are
+                // offsets; the phase carries the debris index.
+                for(int piece=0;piece<ExplosionSim::MaxDebris;++piece) {
+                    const float id=static_cast<float>(piece);
+                    const float r=0.14f+0.08f*static_cast<float>(piece%3);
+                    effect_quad({{{-r,0,0},{0,-r,0},{r,0,0},{0,r,0}}},3.2f,-3.0f,id);
+                    effect_quad({{{0,0,-r},{0,-r,0},{0,0,r},{0,r,0}}},3.2f,-3.0f,id);
                 }
+                // Full-screen flash; drawn last so it washes over everything.
+                effect_quad({{{-1,-1,0},{1,-1,0},{1,1,0},{-1,1,0}}},2.6f,-6.0f,0.0f);
             }
             camera_position={0.0f,1.72f,88.0f};
             camera_yaw=0.0f;
@@ -3718,6 +3771,11 @@ struct VulkanRenderer::Impl {
 
         vkCmdBeginRenderPass(command, &render, VK_SUBPASS_CONTENTS_INLINE);
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline_layout,
+                                0, 1, &explosion_set, 0, nullptr);
+        if (test_ground) {
+            explosion.Update(elapsed_time, *static_cast<ExplosionSim::Gpu*>(explosion_mapped));
+        }
 
         const std::array<VkBuffer,2> vertex_buffers{{vertex_buffer,instance_buffer}};
         const std::array<VkDeviceSize,2> vertex_offsets{{0,0}};
@@ -3940,6 +3998,10 @@ struct VulkanRenderer::Impl {
             }
 
             if (occlusion_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, occlusion_pipeline, nullptr);
+            if (explosion_pool != VK_NULL_HANDLE) vkDestroyDescriptorPool(device, explosion_pool, nullptr);
+            if (explosion_set_layout != VK_NULL_HANDLE) vkDestroyDescriptorSetLayout(device, explosion_set_layout, nullptr);
+            if (explosion_buffer != VK_NULL_HANDLE) vkDestroyBuffer(device, explosion_buffer, nullptr);
+            if (explosion_memory != VK_NULL_HANDLE) vkFreeMemory(device, explosion_memory, nullptr);
             if (effect_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, effect_pipeline, nullptr);
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             if (city_occlusion_queries != VK_NULL_HANDLE) vkDestroyQueryPool(device, city_occlusion_queries, nullptr);
