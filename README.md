@@ -745,3 +745,8 @@ full Leonida island:
 The test ground includes marked movement lanes, low and tall cover, simple
 non-human target boards, and a raised traversal ramp. Launching without
 `--testground` keeps the normal open-world startup.
+
+
+## Test-ground explosion visual loop
+
+Launch with `./build/Qorvexa --testground` to see a non-destructive visual fireball in the test range. Its radius increases at 0, 2, 4, 6 and 8 seconds, then resets at 10 seconds and repeats. The effect uses a small static mesh animated in the vertex shader; it does not simulate explosive pressure, damage, or destructive forces. Normal open-world launch is unchanged.
