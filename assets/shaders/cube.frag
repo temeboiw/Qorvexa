@@ -410,6 +410,136 @@ vec3 atmosphericSky(vec3 direction) {
     return sky;
 }
 
+// ---- Explosion and fire volume (10 second loop) ---------------------------
+const vec3 BOX_MIN = vec3(-12.0, 0.0, -47.0);
+const vec3 BOX_MAX = vec3(12.0, 28.0, -23.0);
+const vec3 BLAST = vec3(0.0, 0.0, -35.0);
+const int FX_STEPS = 56; // lower this first if the frame rate drops
+
+float fbm(vec3 p) {
+    return 0.57*noise3(p) + 0.29*noise3(p*2.13+7.1) + 0.14*noise3(p*4.37+3.7);
+}
+
+// x = density, y = temperature (0 = cold smoke, 1 = white hot)
+vec2 fxSample(vec3 p, float t) {
+    vec3 q = p - BLAST;
+    float fade = 1.0 - smoothstep(8.3, 9.9, t);
+    vec2 result = vec2(0.0);
+
+    // Fireball: expands fast, rises, then cools into a rolling smoke head.
+    float radius = 1.0 + 5.2*(1.0-exp(-t*3.2)) + 0.28*t;
+    float height = 2.5 + 13.0*(1.0-exp(-t*0.34));
+    vec3 c = q - vec3(0.0, height, 0.0);
+    // Roll the noise outward and down at the rim, like a vortex ring.
+    float r = length(c.xz);
+    vec3 flow = c/radius*2.6;
+    flow.y -= t*0.9 - r/radius*sin(t*1.3)*0.8;
+    float n = fbm(flow*1.15 + vec3(0.0, 0.0, t*0.18));
+    float d = 1.0 - length(c*vec3(1.0,1.18,1.0))/radius + (n-0.5)*1.5;
+    float head = smoothstep(0.02, 0.38, d) * fade;
+    if (head > 0.0) {
+        float cooling = exp(-t*0.55);
+        float temp = clamp(cooling*(0.35+d*1.1) + (n-0.55)*1.6*cooling, 0.0, 1.0);
+        result = vec2(head*(1.0-0.35*smoothstep(4.0,9.0,t)), temp);
+    }
+
+    // Stem: smoke drawn up under the head.
+    float stemTop = height - radius*0.45;
+    if (q.y < stemTop && t > 0.35) {
+        float sr = 1.1 + 0.9*(1.0-q.y/max(stemTop,0.1)) + 0.12*t;
+        float sn = fbm(q*0.75 - vec3(0.0, t*2.4, 0.0));
+        float sd = 1.0 - length(q.xz)/sr + (sn-0.5)*1.4;
+        float stem = smoothstep(0.05,0.5,sd)*0.75*fade*smoothstep(0.35,1.2,t);
+        if (stem > result.x)
+            result = vec2(stem, clamp((sn-0.35)*1.2*exp(-t*0.4),0.0,1.0));
+    }
+
+    // Ground dust ring pushed out by the blast.
+    float ring = 1.5 + 13.0*(1.0-exp(-t*1.1));
+    float band = 1.0 - length(vec2((length(q.xz)-ring)/2.2, q.y/(1.0+t*0.25)));
+    if (band > -0.6) {
+        float dn = fbm(q*0.9 + vec3(0.0,-t*0.5,0.0));
+        float dust = smoothstep(0.0,0.5,band+(dn-0.5)*1.3)*0.38*exp(-t*0.45)*fade;
+        if (dust > result.x) result = vec2(dust, 0.0);
+    }
+
+    // Burning ground: licking flame tongues that stay after the blast.
+    float burn = smoothstep(0.3,1.4,t)*fade;
+    if (q.y < 7.0 && burn > 0.0) {
+        float taper = max(1.0 - q.y/6.5, 0.0);
+        float fn = fbm(vec3(q.x*1.25, q.y*0.62 - t*3.6, q.z*1.25));
+        float fd = taper - length(q.xz)/4.2 + (fn-0.56)*2.1;
+        float flame = smoothstep(0.08,0.34,fd)*burn;
+        if (flame > 0.02)
+            result = vec2(max(result.x, flame*0.8),
+                          max(result.y, clamp(0.38+fd*0.95,0.0,1.0)*burn));
+    }
+    return result;
+}
+
+vec3 fireColour(float temp) {
+    vec3 c = mix(vec3(0.25,0.012,0.0), vec3(1.0,0.16,0.005), smoothstep(0.1,0.45,temp));
+    c = mix(c, vec3(1.0,0.55,0.05), smoothstep(0.45,0.72,temp));
+    return mix(c, vec3(1.0,0.93,0.68), smoothstep(0.75,1.0,temp));
+}
+
+vec4 explosionVolume(vec3 origin, vec3 surface) {
+    vec3 dir = normalize(surface - origin);
+    vec3 inv = 1.0/dir;
+    vec3 a = (BOX_MIN-origin)*inv, b = (BOX_MAX-origin)*inv;
+    vec3 lo = min(a,b), hi = max(a,b);
+    float tNear = max(max(lo.x,lo.y),lo.z);
+    float tFar = min(min(hi.x,hi.y),hi.z);
+    // Both faces of the box are rasterised: shade each ray only once.
+    float here = length(surface - origin);
+    bool inside = tNear <= 0.0;
+    if (inside ? here < tFar-0.05 : here > tNear+0.05) discard;
+    tNear = max(tNear, 0.0);
+
+    float t = mod(max(sceneTime(),0.0), 10.0);
+    float stepLength = (tFar-tNear)/float(FX_STEPS);
+    float s = tNear + stepLength*hash31(vec3(gl_FragCoord.xy, 0.5));
+    vec3 light = vec3(0.0);
+    float through = 1.0;
+    for (int i=0; i<FX_STEPS && through>0.03; ++i, s+=stepLength) {
+        vec3 p = origin + dir*s;
+        vec2 v = fxSample(p, t);
+        if (v.x <= 0.005) continue;
+        float alpha = 1.0 - exp(-v.x*stepLength*1.35);
+        // One cheap sample toward the sun gives the smoke lit and shaded sides.
+        float shade = exp(-fxSample(p + SUN_DIRECTION*1.4, t).x*2.2);
+        vec3 smoke = mix(vec3(0.018,0.017,0.018), vec3(0.23,0.20,0.17), shade);
+        smoke += vec3(0.35,0.09,0.01)*exp(-length(p-BLAST-vec3(0,2,0))*0.22)
+                 *(1.0-smoothstep(8.0,9.8,t));
+        float hot = smoothstep(0.08,0.35,v.y);
+        vec3 colour = mix(smoke, fireColour(v.y)*(0.8+3.2*v.y*v.y), hot);
+        light += through*alpha*colour;
+        through *= 1.0-alpha;
+    }
+    // Initial flash.
+    float miss = length(cross(BLAST+vec3(0,3,0)-origin, dir));
+    float flash = exp(-t*11.0)*exp(-miss*0.22);
+    light += vec3(1.0,0.82,0.52)*flash*3.0;
+    float alpha = clamp(max(1.0-through, flash), 0.0, 1.0);
+    if (alpha < 0.004) discard;
+    return vec4(aces(light/alpha), alpha);
+}
+
+vec4 blastGround(vec3 p) {
+    float t = mod(max(sceneTime(),0.0), 10.0);
+    float d = length(p.xz - BLAST.xz);
+    float fade = 1.0 - smoothstep(8.5, 10.0, t);
+    float n = fbm(vec3(p.x*0.55, p.z*0.55, 0.0));
+    float scorch = (1.0-smoothstep(2.5,7.5,d+(n-0.5)*5.0))*smoothstep(0.0,0.25,t)*fade;
+    float flicker = 0.75 + 0.35*noise3(vec3(t*9.0, 0.0, 0.0));
+    float glow = exp(-d*0.30)*(0.20*flicker*smoothstep(0.3,1.2,t) + 0.6*exp(-t*3.0))*fade;
+    float wave = exp(-abs(d - t*30.0)*0.8)*exp(-t*3.5);
+    vec3 colour = vec3(0.012)*scorch + vec3(2.2,0.65,0.08)*glow + vec3(1.0,0.8,0.6)*wave;
+    float alpha = clamp(scorch*0.85 + glow + wave*0.7, 0.0, 0.92);
+    if (alpha < 0.004) discard;
+    return vec4(aces(colour/alpha), alpha);
+}
+
 void main() {
     float rough = clamp(material.x,0.045,1.0);
     float metal = clamp(material.y,0.0,1.0);
@@ -422,62 +552,15 @@ void main() {
             vec3 skyDirection = normalize(worldPosition);
             outColor = vec4(aces(atmosphericSky(skyDirection)),1.0);
         } else if (material.y > 3.0) {
-            // Hot, short-lived decorative embers.
-            float flicker = 1.25 + 0.75*sin(sceneTime()*17.0+worldPosition.y*8.0);
-            outColor = vec4(aces(albedo*flicker*2.2),1.0);
+            // Embers cool from yellow to deep red over each loop.
+            float t = mod(max(sceneTime(),0.0), 10.0);
+            vec3 ember = mix(vec3(1.0,0.72,0.2), vec3(0.8,0.07,0.0), smoothstep(0.4,3.5,t));
+            float flicker = 1.6 + 0.9*sin(sceneTime()*23.0+worldPosition.x*9.0);
+            outColor = vec4(aces(ember*flicker*1.6),1.0);
         } else if (material.y > 2.8) {
-            // Semi-transparent ground dust: broad, low-frequency rolling
-            // structure with warm light near the ground plane.
-            float t=sceneTime();
-            float n=noise3(worldPosition*0.34+vec3(t*0.08,0.0,-t*0.05));
-            float loopTime=mod(max(t,0.0),10.0);
-            float fade=smoothstep(0.0,0.45,loopTime)*
-                       (1.0-smoothstep(8.7,10.0,loopTime));
-            float density=clamp(0.24+n*0.30,0.08,0.58);
-            vec3 dust=mix(vec3(0.17,0.12,0.085),vec3(0.47,0.34,0.22),n);
-            outColor=vec4(aces(dust*1.15),density*fade);
-        } else if (material.y > 2.5) {
-            // Semi-transparent rising smoke billows with animated turbulence.
-            // Noise and rim light create a volumetric impression without a
-            // physically calibrated gas or combustion simulation.
-            float t = sceneTime();
-            float n0 = noise3(worldPosition*0.48+vec3(0.0,t*0.075,0.0));
-            float n1 = noise3(worldPosition*1.35+vec3(t*0.11,0.0,-t*0.06));
-            float density = clamp(0.48+n0*0.38+n1*0.20,0.10,0.92);
-            float loopTime=mod(max(t,0.0),10.0);
-            float life=smoothstep(0.0,0.35,loopTime)*
-                       (1.0-smoothstep(8.8,10.0,loopTime));
-            vec3 viewDir = normalize(pushData.cameraTime.xyz-worldPosition);
-            float rim = pow(1.0-max(dot(normalize(worldNormal),viewDir),0.0),2.0);
-            vec3 smokeBase = mix(vec3(0.055,0.061,0.070),
-                                 vec3(0.31,0.30,0.28),density);
-            smokeBase += vec3(0.10,0.085,0.065)*rim;
-            float lightVariation = 0.78+0.22*max(normalize(worldNormal).y,0.0);
-            outColor = vec4(aces(smokeBase*lightVariation),
-                            clamp((0.20+density*0.34)*life,0.0,0.58));
-        } else if (material.y > 1.3 && material.y < 1.5) {
-            // Warm refractive-looking air shimmer. This is a stylized
-            // translucent heat layer, not screen-space scene refraction.
-            float t=sceneTime();
-            float n=noise3(worldPosition*3.1+vec3(t*0.7,-t*1.2,t*0.4));
-            float ripple=0.5+0.5*sin(t*12.0+worldPosition.y*5.0+n*4.0);
-            float loopTime=mod(max(t,0.0),10.0);
-            float fade=1.0-smoothstep(8.5,10.0,loopTime);
-            vec3 haze=mix(vec3(1.0,0.18,0.025),vec3(1.0,0.72,0.31),ripple);
-            outColor=vec4(aces(haze*(0.18+n*0.10)),0.055*fade);
+            outColor = blastGround(worldPosition);
         } else if (material.y > 1.5) {
-            // Flickering orange-white core and turbulent outer flame shading.
-            float t = sceneTime();
-            float loopTime=mod(max(t,0.0),10.0);
-            float life=smoothstep(0.0,0.35,loopTime)*
-                       (1.0-smoothstep(8.8,10.0,loopTime));
-            float n = noise3(worldPosition*2.8+vec3(0.0,-t*1.7,t*0.55));
-            float pulse = 1.0+0.20*sin(t*9.0+worldPosition.y*2.8);
-            float heat = clamp(0.70+n*0.48+pulse*0.22,0.35,1.65);
-            vec3 flame = mix(vec3(1.0,0.12,0.012),
-                             vec3(1.0,0.88,0.30),
-                             clamp(0.35+n*0.65,0.0,1.0));
-            outColor = vec4(aces(flame*heat*1.9),life);
+            outColor = explosionVolume(pushData.cameraTime.xyz, worldPosition);
         } else if (material.y > 0.5) {
             // Traffic signals use opposing 18-second phases: green for 8 s,
             // amber for 2 s, then red for 8 s. The second direction is offset

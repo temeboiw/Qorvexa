@@ -313,6 +313,9 @@ struct VulkanRenderer::Impl {
     VkBuffer instance_buffer = VK_NULL_HANDLE;
     VkDeviceMemory instance_memory = VK_NULL_HANDLE;
     VkPipeline occlusion_pipeline = VK_NULL_HANDLE;
+    VkPipeline effect_pipeline = VK_NULL_HANDLE; // blended, no depth writes
+    std::uint32_t effect_first_index = 0;
+    std::uint32_t effect_index_count = 0;
     VkQueryPool city_occlusion_queries = VK_NULL_HANDLE;
     TextureStreamer texture_streamer{32u*1024u*1024u};
     std::vector<CityChunkDraw> city_chunks;
@@ -1021,6 +1024,16 @@ struct VulkanRenderer::Impl {
 
         const VkResult result = vkCreateGraphicsPipelines(
             device, VK_NULL_HANDLE, 1, &create, nullptr, &pipeline);
+        if (result == VK_SUCCESS) {
+            depth.depthWriteEnable = VK_FALSE;
+            const VkResult effect_result = vkCreateGraphicsPipelines(
+                device, VK_NULL_HANDLE, 1, &create, nullptr, &effect_pipeline);
+            depth.depthWriteEnable = VK_TRUE;
+            if (effect_result != VK_SUCCESS) {
+                Logger::Error("Effect pipeline creation failed.");
+                effect_pipeline = VK_NULL_HANDLE;
+            }
+        }
         if (result == VK_SUCCESS && occlusion_queries_supported) {
             // Mobile devices default to frustum/LOD culling. Enable the
             // additional proxy draws and queries only for explicit A/B tests.
@@ -1196,6 +1209,7 @@ struct VulkanRenderer::Impl {
 
         std::vector<Vertex> vertices;
         std::vector<std::uint32_t> indices;
+        std::vector<std::uint32_t> effect_indices;
         road_lane_segments.clear();
         world_first_index = 0;
 
@@ -2807,120 +2821,44 @@ struct VulkanRenderer::Impl {
                      {0.39f,0.42f,0.45f});
             block(58.0f,68.0f,24.0f,5.0f,20.0f,{0.32f,0.35f,0.38f});
 
-            // Cinematic, visual-only fire and smoke test effect. All motion is
-            // authored for rendering; it does not model real explosive chemistry,
-            // pressure, damage or fragmentation.
+            // Visual-only explosion and fire loop. A box bounds the volume that
+            // the fragment shader ray-marches. It is drawn last, without depth
+            // writes, so its indices are kept apart from the world chunks.
             {
-                constexpr float pi=3.14159265359f;
-                auto append_effect_sphere=[&](const std::array<float,3>& center,
-                                               const std::array<float,3>& scale,
-                                               const std::array<float,3>& colour,
-                                               float material_kind,float motion_kind,
-                                               float phase,int rings,int segments) {
-                    const std::uint32_t base=static_cast<std::uint32_t>(vertices.size());
-                    for(int ring=0;ring<=rings;++ring) {
-                        const float v=static_cast<float>(ring)/static_cast<float>(rings);
-                        const float latitude=(v-0.5f)*pi;
-                        const float radial=std::cos(latitude);
-                        for(int segment=0;segment<=segments;++segment) {
-                            const float u=static_cast<float>(segment)/static_cast<float>(segments);
-                            const float longitude=u*2.0f*pi;
-                            const std::array<float,3> normal{
-                                radial*std::cos(longitude),std::sin(latitude),
-                                radial*std::sin(longitude)};
-                            Vertex vertex{};
-                            vertex.position[0]=center[0]+normal[0]*scale[0];
-                            vertex.position[1]=center[1]+normal[1]*scale[1];
-                            vertex.position[2]=center[2]+normal[2]*scale[2];
-                            vertex.color[0]=colour[0];
-                            vertex.color[1]=colour[1];
-                            vertex.color[2]=colour[2];
-                            vertex.normal[0]=normal[0];
-                            vertex.normal[1]=normal[1];
-                            vertex.normal[2]=normal[2];
-                            vertex.material[0]=0.72f;
-                            vertex.material[1]=material_kind;
-                            vertex.material[2]=1.0f;
-                            vertex.wind[0]=motion_kind;
-                            vertex.wind[1]=phase;
-                            vertex.wind[2]=0.0f;
-                            vertex.wind[3]=0.0f;
-                            vertices.push_back(vertex);
-                        }
+                auto effect_quad=[&](std::array<std::array<float,3>,4> corners,
+                                     float material_kind,float motion_kind,float phase) {
+                    const auto base=static_cast<std::uint32_t>(vertices.size());
+                    for(const auto& c:corners) {
+                        Vertex vertex{};
+                        for(int axis=0;axis<3;++axis) vertex.position[axis]=c[axis];
+                        vertex.color[0]=1.0f;vertex.color[1]=0.5f;vertex.color[2]=0.1f;
+                        vertex.normal[1]=1.0f;
+                        vertex.material[1]=material_kind;vertex.material[2]=1.0f;
+                        vertex.wind[0]=motion_kind;vertex.wind[1]=phase;
+                        vertices.push_back(vertex);
                     }
-                    for(int ring=0;ring<rings;++ring) {
-                        for(int segment=0;segment<segments;++segment) {
-                            const std::uint32_t a=base+static_cast<std::uint32_t>(ring*(segments+1)+segment);
-                            const std::uint32_t b=a+1u;
-                            const std::uint32_t d=a+static_cast<std::uint32_t>(segments+1);
-                            const std::uint32_t e=d+1u;
-                            indices.insert(indices.end(),{a,d,b,b,d,e});
-                        }
-                    }
+                    effect_indices.insert(effect_indices.end(),
+                        {base,base+1u,base+2u,base,base+2u,base+3u});
                 };
-
-                // Irregular flame envelope; the shader adds time-varying
-                // surface breakup and the requested two-second growth steps.
-                append_effect_sphere({0.0f,5.0f,-35.0f},{2.25f,3.0f,2.0f},
-                                     {1.0f,0.31f,0.035f},2.0f,-1.0f,0.0f,20,40);
-                // Offset flame lobes create an uneven, layered silhouette.
-                append_effect_sphere({-1.05f,4.9f,-35.15f},{1.35f,2.35f,1.25f},
-                                     {1.0f,0.20f,0.018f},2.05f,-1.0f,0.19f,14,28);
-                append_effect_sphere({1.10f,5.25f,-34.85f},{1.25f,2.05f,1.30f},
-                                     {1.0f,0.43f,0.045f},2.10f,-1.0f,0.53f,14,28);
-                append_effect_sphere({0.15f,6.35f,-35.0f},{0.92f,1.75f,0.88f},
-                                     {1.0f,0.68f,0.16f},2.15f,-1.0f,0.81f,12,24);
-
-                // Layered smoke billows form a rising, widening column. Each
-                // puff has a different phase and silhouette to avoid one sphere.
-                for(int puff=0;puff<9;++puff) {
-                    const float phase=static_cast<float>(puff)/9.0f;
-                    const float angle=static_cast<float>(puff)*2.39996323f;
-                    const float radial=0.45f+0.18f*static_cast<float>(puff%3);
-                    const float y=7.0f+static_cast<float>(puff)*1.55f;
-                    const float sx=1.65f+0.22f*static_cast<float>(puff%4);
-                    const float sy=2.0f+0.16f*static_cast<float>(puff%3);
-                    const float sz=1.55f+0.20f*static_cast<float>((puff+1)%4);
-                    const float shade=0.19f+0.035f*static_cast<float>(puff%4);
-                    append_effect_sphere(
-                        {std::cos(angle)*radial,y,-35.0f+std::sin(angle)*radial},
-                        {sx,sy,sz},{shade,shade*1.04f,shade*1.08f},
-                        2.7f,-2.0f,phase,12,22);
+                // Ground scorch, fire glow and shockwave.
+                effect_quad({{{-26,0.04f,-61},{26,0.04f,-61},{26,0.04f,-9},{-26,0.04f,-9}}},
+                            2.9f,-4.0f,0.0f);
+                // Volume bounds: keep in sync with BOX_MIN/BOX_MAX in cube.frag.
+                const float x0=-12,x1=12,y0=0,y1=28,z0=-47,z1=-23;
+                effect_quad({{{x0,y0,z0},{x1,y0,z0},{x1,y1,z0},{x0,y1,z0}}},2.0f,-1.0f,0.0f);
+                effect_quad({{{x0,y0,z1},{x1,y0,z1},{x1,y1,z1},{x0,y1,z1}}},2.0f,-1.0f,0.0f);
+                effect_quad({{{x0,y0,z0},{x0,y0,z1},{x0,y1,z1},{x0,y1,z0}}},2.0f,-1.0f,0.0f);
+                effect_quad({{{x1,y0,z0},{x1,y0,z1},{x1,y1,z1},{x1,y1,z0}}},2.0f,-1.0f,0.0f);
+                effect_quad({{{x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}}},2.0f,-1.0f,0.0f);
+                // Embers: small crosses thrown along ballistic paths by the shader.
+                for(int ember=0;ember<90;++ember) {
+                    const float phase=(static_cast<float>(ember)+0.5f)/90.0f;
+                    const float r=0.05f+0.03f*static_cast<float>(ember%3);
+                    effect_quad({{{-r,2.0f,-35},{0,2.0f-r,-35},{r,2.0f,-35},{0,2.0f+r,-35}}},
+                                3.2f,-3.0f,phase);
+                    effect_quad({{{0,2.0f,-35-r},{0,2.0f-r,-35},{0,2.0f,-35+r},{0,2.0f+r,-35}}},
+                                3.2f,-3.0f,phase);
                 }
-
-                // Low, flattened billows create a rolling ground-hugging dust
-                // skirt. Their motion is art-directed and contains no blast model.
-                for(int puff=0;puff<12;++puff) {
-                    const float phase=static_cast<float>(puff)/12.0f;
-                    const float angle=static_cast<float>(puff)*2.39996323f;
-                    const float radius=1.15f+0.42f*static_cast<float>(puff%4);
-                    const float sx=2.15f+0.34f*static_cast<float>(puff%3);
-                    const float sz=1.85f+0.31f*static_cast<float>((puff+1)%3);
-                    const float shade=0.31f+0.035f*static_cast<float>(puff%4);
-                    append_effect_sphere(
-                        {std::cos(angle)*radius,0.82f,-35.0f+std::sin(angle)*radius},
-                        {sx,0.62f,sz},{shade,shade*0.86f,shade*0.69f},
-                        2.9f,-4.0f,phase,10,18);
-                }
-
-                // Small glowing embers are purely decorative particles.
-                for(int ember=0;ember<32;++ember) {
-                    const float phase=static_cast<float>(ember)/32.0f;
-                    const float angle=static_cast<float>(ember)*2.39996323f;
-                    const float radius=0.65f+0.75f*static_cast<float>(ember%5)/4.0f;
-                    const float y=4.2f+0.22f*static_cast<float>(ember%7);
-                    const float size=0.045f+0.018f*static_cast<float>(ember%3);
-                    append_effect_sphere(
-                        {std::cos(angle)*radius,y,-35.0f+std::sin(angle)*radius},
-                        {size,size*1.7f,size},
-                        {1.0f,0.34f+0.45f*phase,0.035f},
-                        3.2f,-3.0f,phase,4,7);
-                }
-
-                // Draw the translucent shimmer last so it does not depth-mask
-                // the flame, rising smoke, dust skirt or ember particles.
-                append_effect_sphere({0.0f,5.0f,-35.0f},{3.55f,4.35f,3.35f},
-                                     {1.0f,0.48f,0.20f},1.4f,-5.0f,0.0f,16,32);
             }
             camera_position={0.0f,1.72f,88.0f};
             camera_yaw=0.0f;
@@ -3020,6 +2958,9 @@ struct VulkanRenderer::Impl {
         reordered_indices.insert(reordered_indices.end(),
             indices.begin()+original_sky_first,indices.end());
         indices.swap(reordered_indices);
+        effect_first_index=static_cast<std::uint32_t>(indices.size());
+        effect_index_count=static_cast<std::uint32_t>(effect_indices.size());
+        indices.insert(indices.end(),effect_indices.begin(),effect_indices.end());
 
         // The solar disc is shaded directly on the sky dome using its real
         // angular diameter and a procedural photosphere. No nearby 3D sun
@@ -3121,6 +3062,9 @@ struct VulkanRenderer::Impl {
             } else {
                 roughness=0.76f;
             }
+            // Effect vertices (negative wind.x) keep the material kind that
+            // selects their shader branch.
+            if (vertices[i].wind[0] < 0.0f) continue;
             vertices[i].material[0]=roughness;
             vertices[i].material[1]=metallic;
             vertices[i].material[2]=emissive;
@@ -3887,6 +3831,15 @@ struct VulkanRenderer::Impl {
         // Joystick HUD is in clip space and therefore independent of the 3D camera.
         Mat4 identity{};
         identity.value[0] = identity.value[5] = identity.value[10] = identity.value[15] = 1.0f;
+        if (effect_pipeline != VK_NULL_HANDLE && effect_index_count > 0) {
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, effect_pipeline);
+            vkCmdPushConstants(command, pipeline_layout,
+                VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                0, sizeof(PushConstants), &world_push);
+            vkCmdDrawIndexed(command, effect_index_count, 1, effect_first_index, 0, 0);
+            vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        }
+
         const PushConstants hud_push{
             identity,
             {camera_position[0], camera_position[1],
@@ -3987,6 +3940,7 @@ struct VulkanRenderer::Impl {
             }
 
             if (occlusion_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, occlusion_pipeline, nullptr);
+            if (effect_pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, effect_pipeline, nullptr);
             if (pipeline != VK_NULL_HANDLE) vkDestroyPipeline(device, pipeline, nullptr);
             if (city_occlusion_queries != VK_NULL_HANDLE) vkDestroyQueryPool(device, city_occlusion_queries, nullptr);
             if (pipeline_layout != VK_NULL_HANDLE) vkDestroyPipelineLayout(device, pipeline_layout, nullptr);
